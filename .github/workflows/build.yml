@@ -1,5 +1,5 @@
-# CI 只做两件轻量的：编译 + javadoc 0 错 0 警告，与 README 自检清单一致。
-# mvn test 里的集成用例直连真库、需要凭据，先不进流水线；纯单元部分将来可单独拆进去。
+# CI 三件事：编译、全量测试（集成用例用 Testcontainers 起一次性库，ubuntu 自带 Docker）、
+# javadoc 0 错 0 警告，与 README 自检清单一致。
 name: build
 
 on:
@@ -24,6 +24,9 @@ jobs:
 
       - name: 编译
         run: mvn -B -ntp compile
+
+      - name: 测试（Testcontainers 一次性库）
+        run: mvn -B -ntp test
 
       - name: javadoc 校验
         run: mvn -B -ntp javadoc:javadoc -Ddoclint=all,-missing -Dmaven.javadoc.failOnWarnings=true

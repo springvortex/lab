@@ -116,8 +116,8 @@ com.zjc.demo
 | POST | `/api/sys/login` | 登录，连续失败 5 次临时锁定 15 分钟 |
 | GET | `/api/sys/dicts` | 列出全部字典类型 |
 | GET | `/api/sys/dicts/{type}` | 查字典项，如 `user-status` |
-| GET | `/api/jasypt/encrypt` | 生成密文 |
-| GET | `/api/jasypt/decrypt` | 解开密文 |
+| GET | `/api/jasypt/encrypt` | 生成密文（prod 环境接口不存在） |
+| GET | `/api/jasypt/decrypt` | 解开密文（prod 环境接口不存在） |
 
 新增字典不用改配置：写一个实现 `DictItem` 的枚举就会被自动收录，
 类型名由类名转 kebab-case 得到（`UserStatus` → `user-status`）。
@@ -200,18 +200,18 @@ management.endpoints.web.exposure.include   # 默认 health,info,metrics
 |---|---|---|
 | 纯单元 | `ApiResponseTest` | 不起 Spring，毫秒级 |
 | 切片 | `SysUserControllerTest`（`@WebMvcTest`） | 只装配 Controller + 全局异常处理器，Service 用 `@MockitoBean` mock |
-| 集成 | `SysUserMapperTest`（`@SpringBootTest`） | 起完整上下文，直连真库跑真实 SQL |
+| 集成 | `SysUserMapperTest`（`@SpringBootTest` + Testcontainers） | 一次性 PostgreSQL 容器，Flyway 用快照脚本自动初始化全库；本机没 Docker 整类自动跳过 |
 
 ```bash
-mvn test    # 集成用例会连 application-db.yaml 当前指向的库
+mvn test    # 全部测试不依赖外部库
 ```
 
 约定：
 
-- 集成用例数据用 `it-` 前缀隔离，用例前后**物理清理**，不依赖、不污染库里已有的数据
+- 集成用例数据用 `it-` 前缀隔离，用例前后**物理清理**
 - mock 用 Spring 自带的 `@MockitoBean`——Boot 4 移除了 `@MockBean`
 - `@WebMvcTest` 在 `spring-boot-webmvc-test` 模块里，starter-test 不带，pom 已显式引入
-- 集成用例要连真库，所以 CI 只跑编译 + javadoc，测试不进流水线
+- 集成用例用 Testcontainers（`@ServiceConnection` 自动装配数据源），CI 全量跑测试
 
 ## 9. 踩过的坑
 
@@ -281,7 +281,7 @@ Dockerfile 是三阶段：Maven 构建 → jarmode 分层 → 运行时。日常
 # 编译 + 打包
 mvn clean package -DskipTests
 
-# 全量测试（含直连远程库的集成用例）
+# 全量测试（Testcontainers 一次性库，无 Docker 自动跳过）
 mvn test
 
 # javadoc 规范（0 错 0 警告，BUILD SUCCESS 即达标）

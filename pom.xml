@@ -41,6 +41,8 @@
         <jasypt.version>4.0.4</jasypt.version>
         <!-- Bouncy Castle：国密 SM2/SM3/SM4 的实现 -->
         <bouncycastle.version>1.86</bouncycastle.version>
+        <!-- Testcontainers：Boot 4 不再管理其版本，需显式锁定；2.x 起容器类挪到各数据库模块自己的包 -->
+        <testcontainers.version>2.0.5</testcontainers.version>
     </properties>
 
     <dependencies>
@@ -146,6 +148,25 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-webmvc-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+        <!-- 集成测试：Testcontainers 起一次性 PostgreSQL，Flyway 用快照脚本自动初始化全库 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-testcontainers</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>testcontainers-postgresql</artifactId>
+            <version>${testcontainers.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>testcontainers-junit-jupiter</artifactId>
+            <version>${testcontainers.version}</version>
             <scope>test</scope>
         </dependency>
 

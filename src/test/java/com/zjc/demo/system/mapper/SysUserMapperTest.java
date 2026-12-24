@@ -13,20 +13,34 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
- * {@link SysUserMapper} 集成测试，直连 {@code application-db.yaml} 指向的库跑真实 SQL
- * （本机没有 Docker，Testcontainers 走不通）。
+ * {@link SysUserMapper} 集成测试：Testcontainers 起一次性 PostgreSQL，
+ * Flyway 用 {@code resources/db} 的全量快照脚本自动建表 + 灌数据，不依赖任何外部库。
+ * 本机没有 Docker 时整个类自动跳过（{@code disabledWithoutDocker}）。
  *
  * <p>
- * 用例数据统一用 {@code it-sys-user-} 前缀隔离，每个用例前后做物理清理，不依赖也不污染库里已有的数据。
+ * 用例数据统一用 {@code it-sys-user-} 前缀隔离，每个用例前后做物理清理。
  *
  * @author jiancai.zhong
  */
 @SpringBootTest
-@DisplayName("SysUserMapper 集成（直连远程库）")
+@Testcontainers(disabledWithoutDocker = true)
+@DisplayName("SysUserMapper 集成（Testcontainers 一次性库）")
 class SysUserMapperTest {
+
+    /**
+     * 一次性数据库容器，版本与生产 PostgreSQL 对齐；{@code @ServiceConnection} 自动装配数据源。
+     * TC 2.0 起容器类不再使用自引用泛型，直接以具体类型声明。
+     */
+    @Container
+    @ServiceConnection
+    static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17.6");
 
     private static final String USERNAME_PREFIX = "it-sys-user-";
 
