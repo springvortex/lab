@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.zjc.demo.common.constant.system.UserStatus;
 import com.zjc.demo.system.entity.SysUser;
 import com.zjc.demo.system.service.LoginAttemptService;
 import com.zjc.demo.system.service.SysUserService;
@@ -107,11 +108,80 @@ class SysUserControllerTest {
                 .andExpect(jsonPath("$.data.records[0].password").value(nullValue()));
     }
 
+    @Test
+    @DisplayName("登录：密码正确 → 200，返回用户主键")
+    void loginSuccess() throws Exception {
+        given(sysUserService.getByUsername("admin")).willReturn(user(1L, "admin"));
+        given(passwordEncoder.matches("plain", "$2a$10$cipher")).willReturn(true);
+        given(sysUserService.updateById(any())).willReturn(true);
+
+        mockMvc.perform(post("/api/sys/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"admin\",\"password\":\"plain\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data").value(1));
+    }
+
+    @Test
+    @DisplayName("登录：密码错误 → 401，文案不区分账号是否存在")
+    void loginWrongPassword() throws Exception {
+        given(sysUserService.getByUsername("admin")).willReturn(user(1L, "admin"));
+        given(passwordEncoder.matches("bad", "$2a$10$cipher")).willReturn(false);
+
+        mockMvc.perform(post("/api/sys/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"admin\",\"password\":\"bad\"}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value(401))
+                .andExpect(jsonPath("$.message").value("用户名或密码错误"));
+    }
+
+    @Test
+    @DisplayName("登录：用户不存在 → 401，同一文案防枚举")
+    void loginUserNotFound() throws Exception {
+        given(sysUserService.getByUsername("ghost")).willReturn(null);
+
+        mockMvc.perform(post("/api/sys/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"ghost\",\"password\":\"whatever\"}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.message").value("用户名或密码错误"));
+    }
+
+    @Test
+    @DisplayName("登录：用户名被锁 → 429")
+    void loginLocked() throws Exception {
+        given(loginAttemptService.isLocked("admin")).willReturn(true);
+
+        mockMvc.perform(post("/api/sys/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"admin\",\"password\":\"plain\"}"))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value(429));
+    }
+
+    @Test
+    @DisplayName("登录：账号被禁用 → 403")
+    void loginDisabled() throws Exception {
+        SysUser disabled = user(1L, "admin");
+        disabled.setStatus(UserStatus.DISABLED.getValue());
+        given(sysUserService.getByUsername("admin")).willReturn(disabled);
+        given(passwordEncoder.matches("plain", "$2a$10$cipher")).willReturn(true);
+
+        mockMvc.perform(post("/api/sys/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"admin\",\"password\":\"plain\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(403));
+    }
+
     private SysUser user(long id, String username) {
         SysUser user = new SysUser();
         user.setId(id);
         user.setUsername(username);
         user.setPassword("$2a$10$cipher");
+        user.setStatus(UserStatus.ENABLED.getValue());
         return user;
     }
 }

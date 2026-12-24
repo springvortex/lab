@@ -21,4 +21,12 @@ public interface SysUserService extends IService<SysUser> {
      * @return 分页结果，永不为 {@code null}
      */
     IPage<SysUser> searchByCondition(IPage<SysUser> page, String keyword, Integer status, Long deptId);
+
+    /**
+     * 按登录名取未删除用户，供登录校验使用。
+     *
+     * @param username 登录名
+     * @return 用户；不存在返回 {@code null}
+     */
+    SysUser getByUsername(String username);
 }

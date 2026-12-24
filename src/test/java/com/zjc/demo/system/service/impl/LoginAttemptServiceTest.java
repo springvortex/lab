@@ -58,4 +58,31 @@ class LoginAttemptServiceTest {
         }
         assertThat(service.isLocked("jerry")).isFalse();
     }
+
+    @Test
+    @DisplayName("IP 失败未达阈值 → 不限流")
+    void ipBelowThresholdNotThrottled() {
+        for (int i = 0; i < LoginAttemptServiceImpl.MAX_IP_FAILURES - 1; i++) {
+            service.recordIpFailure("10.0.0.1");
+        }
+        assertThat(service.isIpThrottled("10.0.0.1")).isFalse();
+    }
+
+    @Test
+    @DisplayName("IP 窗口内失败达阈值 → 限流")
+    void ipThresholdTriggersThrottle() {
+        for (int i = 0; i < LoginAttemptServiceImpl.MAX_IP_FAILURES; i++) {
+            service.recordIpFailure("10.0.0.1");
+        }
+        assertThat(service.isIpThrottled("10.0.0.1")).isTrue();
+    }
+
+    @Test
+    @DisplayName("不同 IP 互不影响")
+    void ipsIsolated() {
+        for (int i = 0; i < LoginAttemptServiceImpl.MAX_IP_FAILURES; i++) {
+            service.recordIpFailure("10.0.0.1");
+        }
+        assertThat(service.isIpThrottled("10.0.0.2")).isFalse();
+    }
 }

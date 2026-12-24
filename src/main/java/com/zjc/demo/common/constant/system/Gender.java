@@ -58,4 +58,14 @@ public enum Gender implements DictItem {
     public static boolean isValid(Integer value) {
         return value != null && Arrays.stream(values()).anyMatch(gender -> gender.value == value);
     }
+
+    /**
+     * 拼接全部可选值，用于错误提示。
+     *
+     * @return 形如 {@code 0 未知、1 男、2 女} 的说明文本
+     */
+    public static String describeAll() {
+        return Arrays.stream(values()).map(gender -> gender.value + " " + gender.label)
+                .reduce((left, right) -> left + "、" + right).orElse("");
+    }
 }

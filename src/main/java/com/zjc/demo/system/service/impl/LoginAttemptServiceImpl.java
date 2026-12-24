@@ -30,12 +30,30 @@ public class LoginAttemptServiceImpl implements LoginAttemptService {
     static final Duration LOCK_DURATION = Duration.ofMinutes(15);
 
     /**
+     * IP 维度允许的最大失败次数（窗口内），达到即限流到窗口结束。
+     */
+    static final int MAX_IP_FAILURES = 20;
+
+    /**
+     * IP 维度的失败计数窗口。
+     */
+    static final Duration IP_WINDOW = Duration.ofMinutes(10);
+
+    /**
      * 失败计数快照。{@code lockedUntil} 非 {@code null} 表示处于锁定期。
      */
     private record Attempt(int failures, Instant lockedUntil) {
     }
 
+    /**
+     * IP 维度的失败计数快照，{@code windowStart} 为当前窗口起点。
+     */
+    private record IpFailures(int count, Instant windowStart) {
+    }
+
     private final ConcurrentHashMap<String, Attempt> attempts = new ConcurrentHashMap<>();
+
+    private final ConcurrentHashMap<String, IpFailures> ipFailures = new ConcurrentHashMap<>();
 
     /**
      * {@inheritDoc}
@@ -67,6 +85,38 @@ public class LoginAttemptServiceImpl implements LoginAttemptService {
             int failures = (prev == null ? 0 : prev.failures()) + 1;
             return failures >= MAX_FAILURES ? new Attempt(failures, now.plus(LOCK_DURATION))
                     : new Attempt(failures, null);
+        });
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * @param ip 客户端 IP
+     * @return 被限流返回 {@code true}
+     */
+    @Override
+    public boolean isIpThrottled(String ip) {
+        IpFailures failures = ipFailures.get(ip);
+        if (failures == null) {
+            return false;
+        }
+        boolean inWindow = Instant.now().isBefore(failures.windowStart().plus(IP_WINDOW));
+        return inWindow && failures.count() >= MAX_IP_FAILURES;
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * @param ip 客户端 IP
+     */
+    @Override
+    public void recordIpFailure(String ip) {
+        ipFailures.compute(ip, (key, prev) -> {
+            Instant now = Instant.now();
+            if (prev != null && now.isBefore(prev.windowStart().plus(IP_WINDOW))) {
+                return new IpFailures(prev.count() + 1, prev.windowStart());
+            }
+            return new IpFailures(1, now);
         });
     }
 

@@ -2,6 +2,7 @@ package com.zjc.demo.system.controller;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.zjc.demo.common.constant.system.Gender;
 import com.zjc.demo.common.constant.system.UserStatus;
 import com.zjc.demo.common.constant.web.ApiResponseConstant;
 import com.zjc.demo.common.web.ApiResponse;
@@ -19,6 +20,7 @@ import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Size;
 import java.time.LocalDateTime;
 import org.springframework.beans.BeanUtils;
 import org.springframework.dao.DuplicateKeyException;
@@ -66,7 +68,7 @@ public class SysUserController {
      *
      * @param sysUserDto 入参
      * @return 新记录主键
-     * @throws BusinessException 密码为空抛 400；登录名已存在抛 409
+     * @throws BusinessException 密码为空或字典字段取值非法抛 400；登录名已存在抛 409
      */
     @PostMapping("/api/sys/users")
     @Operation(summary = "新增用户")
@@ -74,6 +76,7 @@ public class SysUserController {
         if (!StringUtils.hasText(sysUserDto.getPassword())) {
             throw new BusinessException(ApiResponseConstant.PARAM_INVALID.code(), "密码不能为空");
         }
+        validateDictFields(sysUserDto.getGender(), sysUserDto.getStatus());
 
         SysUser user = new SysUser();
         // 入参不含 id / deleted / 审计字段，这里拷不到服务端掌管的值
@@ -118,7 +121,8 @@ public class SysUserController {
     @GetMapping("/api/sys/users")
     @Operation(summary = "分页查询用户")
     public ApiResponse<PageResult<SysUser>> page(@RequestParam(defaultValue = "1") @Min(1) long current,
-                                                 @RequestParam(defaultValue = "10") @Min(1) long size, @RequestParam(required = false) String keyword,
+                                                 @RequestParam(defaultValue = "10") @Min(1) long size,
+                                                 @RequestParam(required = false) @Size(max = 64, message = "关键字不能超过 64 个字符") String keyword,
                                                  @RequestParam(required = false) Integer status, @RequestParam(required = false) Long deptId) {
 
         IPage<SysUser> page = sysUserService.searchByCondition(new Page<>(current, size), keyword, status, deptId);
@@ -135,12 +139,13 @@ public class SysUserController {
      * @param id         主键
      * @param sysUserDto 入参
      * @return 是否更新成功
-     * @throws BusinessException 记录不存在抛 404；登录名冲突抛 409
+     * @throws BusinessException 记录不存在抛 404；字典字段取值非法抛 400；登录名冲突抛 409
      */
     @PutMapping("/api/sys/users/{id}")
     @Operation(summary = "修改用户")
     public ApiResponse<Boolean> update(@PathVariable Long id, @RequestBody @Valid SysUserDto sysUserDto) {
         SysUser existing = requireUser(id);
+        validateDictFields(sysUserDto.getGender(), sysUserDto.getStatus());
         String originalPassword = existing.getPassword();
 
         // 入参覆盖不到 createBy / createTime，它们天然保持原样
@@ -205,45 +210,77 @@ public class SysUserController {
      * 登录：校验密码并刷新最近登录信息，成功后清零失败计数。
      *
      * <p>
-     * 失败锁定按登录名在内存里计数（见 {@link LoginAttemptService}），连续失败 5 次锁 15 分钟，
-     * 与 {@code UserStatus.LOCKED} 的手工锁号互不影响。用户不存在与密码错误返回同一提示防枚举，
-     * 用户不存在时对假密文跑一次 {@code matches} 抹平时序差异。当前仅返回用户主键，
-     * 接 JWT / session 在此处签发登录态。
+     * 失败锁定按登录名与客户端 IP 两个维度在内存里计数（见 {@link LoginAttemptService}）：
+     * 登录名连续失败 5 次锁 15 分钟，IP 窗口内失败过多则限流，均与 {@code UserStatus.LOCKED}
+     * 的手工锁号互不影响。用户不存在与密码错误返回同一提示防枚举，用户不存在时对假密文跑一次
+     * {@code matches} 抹平时序差异。当前仅返回用户主键，接 JWT / session 在此处签发登录态。
      *
      * @param loginDto 登录入参
-     * @param request  请求，取客户端 IP 刷 last_login_ip
+     * @param request  请求，取客户端 IP 刷 last_login_ip 并做 IP 维度限流
      * @return 用户主键；接登录态后应替换为 token
-     * @throws BusinessException 锁定期内抛 429；账号密码不符抛 401；状态非启用抛 403
+     * @throws BusinessException IP 被限流或锁定期内抛 429；账号密码不符抛 401；状态非启用抛 403
      */
     @PostMapping("/api/sys/login")
     @Operation(summary = "登录")
     public ApiResponse<Long> login(@RequestBody @Valid LoginDto loginDto, HttpServletRequest request) {
         String username = loginDto.getUsername();
+        String ip = clientIp(request);
+        if (loginAttemptService.isIpThrottled(ip)) {
+            throw new BusinessException(ApiResponseConstant.TOO_MANY_REQUESTS.code(), "请求过于频繁，请稍后再试");
+        }
         if (loginAttemptService.isLocked(username)) {
             throw new BusinessException(ApiResponseConstant.TOO_MANY_REQUESTS.code(),
                     "失败次数过多，账号已临时锁定，请稍后再试");
         }
 
-        // lambdaQuery 自动拼 deleted = 0，已逻辑删除的账号登不进来
-        SysUser user = sysUserService.lambdaQuery().eq(SysUser::getUsername, username).one();
+        SysUser user = sysUserService.getByUsername(username);
         if (user == null) {
             passwordEncoder.matches(loginDto.getPassword(), DUMMY_PASSWORD_HASH);
-            loginAttemptService.recordFailure(username);
+            recordLoginFailure(username, ip);
             throw new BusinessException(ApiResponseConstant.UNAUTHORIZED.code(), "用户名或密码错误");
         }
         if (!passwordEncoder.matches(loginDto.getPassword(), user.getPassword())) {
-            loginAttemptService.recordFailure(username);
+            recordLoginFailure(username, ip);
             throw new BusinessException(ApiResponseConstant.UNAUTHORIZED.code(), "用户名或密码错误");
         }
-        if (user.getStatus() != UserStatus.ENABLED.getValue()) {
+        if (!Integer.valueOf(UserStatus.ENABLED.getValue()).equals(user.getStatus())) {
             throw new BusinessException(ApiResponseConstant.FORBIDDEN.code(), "账号已被禁用或锁定");
         }
 
         loginAttemptService.clear(username);
         user.setLastLoginTime(LocalDateTime.now());
-        user.setLastLoginIp(clientIp(request));
+        user.setLastLoginIp(ip);
         sysUserService.updateById(user);
         return ApiResponse.success(user.getId());
+    }
+
+    /**
+     * 登录失败同时记用户名与 IP 两个维度的计数。
+     *
+     * @param username 登录名
+     * @param ip       客户端 IP
+     */
+    private void recordLoginFailure(String username, String ip) {
+        loginAttemptService.recordFailure(username);
+        loginAttemptService.recordIpFailure(ip);
+    }
+
+    /**
+     * 校验字典字段取值：{@code null} 表示不传（新增时由服务端给默认值），非空必须落在枚举范围内。
+     *
+     * @param gender 性别
+     * @param status 状态
+     * @throws BusinessException 取值非法抛 400
+     */
+    private void validateDictFields(Integer gender, Integer status) {
+        if (gender != null && !Gender.isValid(gender)) {
+            throw new BusinessException(ApiResponseConstant.PARAM_INVALID.code(),
+                    "性别取值非法，可选：" + Gender.describeAll());
+        }
+        if (status != null && !UserStatus.isValid(status)) {
+            throw new BusinessException(ApiResponseConstant.PARAM_INVALID.code(),
+                    "状态取值非法，可选：" + UserStatus.describeAll());
+        }
     }
 
     /**
