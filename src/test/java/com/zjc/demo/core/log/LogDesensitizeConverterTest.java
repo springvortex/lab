@@ -41,6 +41,19 @@ class LogDesensitizeConverterTest {
     }
 
     @Test
+    @DisplayName("19 位银联卡过 Luhn 才打码：真卡号打码，雪花 ID 原样")
+    void mask19BankCardOnlyWhenLuhnPasses() {
+        assertThat(convert("卡号 6200000000000000000 扣款")).isEqualTo("卡号 6200***********0000 扣款");
+        assertThat(convert("用户 1912345678901234567 下单")).isEqualTo("用户 1912345678901234567 下单");
+    }
+
+    @Test
+    @DisplayName("15 位老身份证保留前六后三")
+    void maskOldIdCard() {
+        assertThat(convert("证件 440101680101123 提交")).isEqualTo("证件 440101******123 提交");
+    }
+
+    @Test
     @DisplayName("13 位毫秒时间戳不被当成手机号")
     void timestampUntouched() {
         assertThat(convert("耗时 1739232000000 ms")).isEqualTo("耗时 1739232000000 ms");
