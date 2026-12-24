@@ -44,3 +44,8 @@ management:
   info:
     env:
       enabled: false
+
+# 示例模块（文件上传下载）的存储目录：容器部署时把 volume 挂到这里
+app:
+  file:
+    upload-dir: ${APP_FILE_UPLOAD_DIR:./data/uploads}

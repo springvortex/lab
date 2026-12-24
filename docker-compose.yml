@@ -1,0 +1,51 @@
+# 一键起本地环境：cp .env.example .env（改掉两个密钥）→ docker compose up -d --build
+# 应用内 Flyway 会自动建表 + 初始化数据，无需手工导库。
+services:
+  db:
+    image: postgres:17-alpine
+    container_name: vortex-db
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-vortex}
+      POSTGRES_USER: ${POSTGRES_USER:-vortex-dev}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-vortex@2026}
+    ports:
+      - "${DB_HOST_PORT:-5432}:5432"
+    volumes:
+      - vortex-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-vortex-dev} -d ${POSTGRES_DB:-vortex}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  app:
+    build: .
+    container_name: vortex-app
+    # 两个密钥强制必填：忘配会在 compose 启动时直接报错，而不是带着不安全默认值跑起来
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      DB_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-vortex}?currentSchema=public&ApplicationName=SpringVortexDemo&reWriteBatchedInserts=true
+      DB_USERNAME: ${POSTGRES_USER:-vortex-dev}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-vortex@2026}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?请在 .env 中配置 JWT_SECRET_KEY（至少 32 字符）}
+      JASYPT_ENCRYPTOR_PASSWORD: ${JASYPT_ENCRYPTOR_PASSWORD:?请在 .env 中配置 JASYPT_ENCRYPTOR_PASSWORD}
+    ports:
+      - "${APP_HOST_PORT:-8000}:8000"
+    volumes:
+      # 文件上传示例的存储目录
+      - vortex-uploads:/app/data/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Redis 预留位：项目当前未接 Redis（缓存用 Caffeine、限流与防重在内存）。
+  # fork 接 Redis 缓存 / 共享会话时解开注释，并在 CacheConfig / 限流切面按 README 的替换点改实现。
+  # redis:
+  #   image: redis:7-alpine
+  #   container_name: vortex-redis
+  #   ports:
+  #     - "6379:6379"
+
+volumes:
+  vortex-pgdata:
+  vortex-uploads:

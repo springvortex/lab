@@ -3,19 +3,28 @@ package com.zjc.demo.system.controller;
 import cn.dev33.satoken.stp.SaTokenInfo;
 import cn.dev33.satoken.stp.StpUtil;
 import cn.dev33.satoken.stp.parameter.SaLoginParameter;
+import cn.idev.excel.FastExcel;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.zjc.demo.common.constant.system.Gender;
+import com.zjc.demo.common.constant.system.RolePermission;
 import com.zjc.demo.common.constant.system.UserStatus;
 import com.zjc.demo.common.constant.web.ApiResponseConstant;
 import com.zjc.demo.common.web.ApiResponse;
 import com.zjc.demo.common.web.PageResult;
 import com.zjc.demo.core.config.SaTokenAuthConfig;
 import com.zjc.demo.core.exception.BusinessException;
+import com.zjc.demo.core.ratelimit.RateLimit;
+import com.zjc.demo.core.ratelimit.RepeatSubmit;
 import com.zjc.demo.system.dto.LoginDto;
 import com.zjc.demo.system.dto.LoginVo;
 import com.zjc.demo.system.dto.SysUserDto;
+import com.zjc.demo.system.dto.SysUserExportRow;
+import com.zjc.demo.system.dto.SysUserImportRow;
+import com.zjc.demo.system.dto.UserImportResultVo;
 import com.zjc.demo.system.entity.SysUser;
+import com.zjc.demo.system.security.RequiresPermission;
 import com.zjc.demo.system.service.LoginAttemptService;
 import com.zjc.demo.system.service.SysUserService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -23,12 +32,21 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.extern.slf4j.Slf4j;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Size;
+import java.io.IOException;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.springframework.beans.BeanUtils;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -39,6 +57,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 /**
  * 系统用户接口：CRUD + 分页 + 改状态。
@@ -76,6 +95,7 @@ public class SysUserController {
      * @throws BusinessException 密码为空或字典字段取值非法抛 400；登录名已存在抛 409
      */
     @PostMapping("/api/sys/users")
+    @RequiresPermission(RolePermission.SYS_USER_CREATE)
     @Operation(summary = "新增用户")
     public ApiResponse<Long> create(@RequestBody @Valid SysUserDto sysUserDto) {
         if (!StringUtils.hasText(sysUserDto.getPassword())) {
@@ -108,6 +128,7 @@ public class SysUserController {
      * @throws BusinessException 记录不存在抛 404
      */
     @GetMapping("/api/sys/users/{id}")
+    @RequiresPermission(RolePermission.SYS_USER_QUERY)
     @Operation(summary = "查询用户详情")
     public ApiResponse<SysUser> detail(@PathVariable Long id) {
         return ApiResponse.success(withoutPassword(requireUser(id)));
@@ -124,6 +145,7 @@ public class SysUserController {
      * @return 分页结果
      */
     @GetMapping("/api/sys/users")
+    @RequiresPermission(RolePermission.SYS_USER_QUERY)
     @Operation(summary = "分页查询用户")
     public ApiResponse<PageResult<SysUser>> page(@RequestParam(defaultValue = "1") @Min(1) long current,
                                                  @RequestParam(defaultValue = "10") @Min(1) long size,
@@ -147,6 +169,7 @@ public class SysUserController {
      * @throws BusinessException 记录不存在抛 404；字典字段取值非法抛 400；登录名冲突抛 409
      */
     @PutMapping("/api/sys/users/{id}")
+    @RequiresPermission(RolePermission.SYS_USER_UPDATE)
     @Operation(summary = "修改用户")
     public ApiResponse<Boolean> update(@PathVariable Long id, @RequestBody @Valid SysUserDto sysUserDto) {
         SysUser existing = requireUser(id);
@@ -182,6 +205,7 @@ public class SysUserController {
      * @throws BusinessException 状态取值非法抛 400；记录不存在抛 404
      */
     @PutMapping("/api/sys/users/{id}/status")
+    @RequiresPermission(RolePermission.SYS_USER_UPDATE)
     @Operation(summary = "修改用户状态")
     public ApiResponse<Boolean> changeStatus(@PathVariable Long id, @RequestParam Integer status) {
         if (!UserStatus.isValid(status)) {
@@ -205,6 +229,7 @@ public class SysUserController {
      * @throws BusinessException 记录不存在抛 404
      */
     @DeleteMapping("/api/sys/users/{id}")
+    @RequiresPermission(RolePermission.SYS_USER_DELETE)
     @Operation(summary = "删除用户（逻辑删除）")
     public ApiResponse<Boolean> delete(@PathVariable Long id) {
         requireUser(id);
@@ -318,6 +343,191 @@ public class SysUserController {
             throw new BusinessException(ApiResponseConstant.NOT_FOUND);
         }
         return user;
+    }
+
+    /**
+     * 导出用户 Excel：按分页查询的同一条件全量拉取（不分页），行转导出模型后写响应流。
+     *
+     * <p>
+     * 导出是重操作，挂 {@code @RateLimit} 演示通用限流：同一用户 60 秒最多 5 次，超限 429。
+     * 注意本接口返回 {@code void}（响应体是文件流），接口日志的返回值列为空属预期。
+     *
+     * @param response 响应，Excel 直接写入
+     * @param keyword  登录名 / 昵称 / 手机号关键字，不传不过滤
+     * @param status   状态，不传不过滤
+     * @param deptId   部门主键，不传不过滤
+     * @throws IOException 响应流写入失败
+     * @throws BusinessException 60 秒内导出超过 5 次抛 429
+     */
+    @GetMapping("/api/sys/users/export")
+    @RequiresPermission(RolePermission.SYS_USER_EXPORT)
+    @RateLimit(dimension = RateLimit.Dimension.USER, max = 5, windowSeconds = 60)
+    @Operation(summary = "导出用户 Excel")
+    public void export(HttpServletResponse response, @RequestParam(required = false) @Size(max = 64) String keyword,
+                       @RequestParam(required = false) Integer status, @RequestParam(required = false) Long deptId)
+            throws IOException {
+        // size = -1 时 MyBatis-Plus 不追加 LIMIT，一次拉全量；导出属低频管理操作，量级可控
+        IPage<SysUser> page = sysUserService.searchByCondition(new Page<>(1, -1), keyword, status, deptId);
+        DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+        List<SysUserExportRow> rows = page.getRecords().stream().map(user -> toExportRow(user, formatter)).toList();
+
+        response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        response.setHeader(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=users.xlsx");
+        FastExcel.write(response.getOutputStream(), SysUserExportRow.class).sheet("用户列表").doWrite(rows);
+    }
+
+    /**
+     * 导入用户 Excel：逐行校验，文件内与库内重复都提前拦截，合法行批量入库（BCrypt 加密）。
+     *
+     * <p>
+     * 不做「整批全有或全无」：失败行收集进结果明细返回，其余行照常入库，导入体验更好；
+     * 挂了 {@code @RepeatSubmit} 演示防重复提交（同一用户 10 秒内相同文件重复提交直接 400）。
+     *
+     * @param file 上传的 xlsx（multipart 字段名固定 file，表头与 SysUserImportRow 一致）
+     * @return 总行数、成功行数与失败行明细
+     * @throws IOException 文件读取失败
+     * @throws BusinessException 空文件抛 400；并发唯一键冲突抛 409
+     */
+    @PostMapping("/api/sys/users/import")
+    @RequiresPermission(RolePermission.SYS_USER_IMPORT)
+    @RepeatSubmit(intervalSeconds = 10)
+    @Operation(summary = "导入用户 Excel")
+    public ApiResponse<UserImportResultVo> importUsers(@RequestParam("file") MultipartFile file) throws IOException {
+        if (file == null || file.isEmpty()) {
+            throw new BusinessException(ApiResponseConstant.PARAM_INVALID.code(), "请选择要导入的 Excel 文件");
+        }
+        List<SysUserImportRow> rows = FastExcel.read(file.getInputStream())
+                .head(SysUserImportRow.class).sheet().doReadSync();
+
+        // 第一遍：逐行基础校验（必填 / 格式 / 字典取值），失败的进明细
+        record PendingRow(int rowNo, SysUserImportRow source, SysUser user) {
+        }
+        List<PendingRow> pending = new ArrayList<>();
+        List<UserImportResultVo.FailureRow> failures = new ArrayList<>();
+        for (int i = 0; i < rows.size(); i++) {
+            SysUserImportRow row = rows.get(i);
+            String error = validateImportRow(row);
+            if (error != null) {
+                failures.add(new UserImportResultVo.FailureRow(i + 1, row.getUsername(), error));
+                continue;
+            }
+            pending.add(new PendingRow(i + 1, row, toImportUser(row)));
+        }
+
+        // 第二遍：文件内查重（同登录名只允许出现一次）+ 库内查重（未删除行唯一索引的语义前置化）
+        Set<String> seen = new HashSet<>();
+        List<PendingRow> deduped = new ArrayList<>();
+        for (PendingRow item : pending) {
+            if (!seen.add(item.user().getUsername())) {
+                failures.add(new UserImportResultVo.FailureRow(item.rowNo(), item.source().getUsername(),
+                        "登录名在文件内重复"));
+            } else {
+                deduped.add(item);
+            }
+        }
+        List<SysUser> toSave = new ArrayList<>();
+        if (!deduped.isEmpty()) {
+            Set<String> usernames = deduped.stream().map(item -> item.user().getUsername())
+                    .collect(Collectors.toSet());
+            Set<String> existing = sysUserService.list(new LambdaQueryWrapper<SysUser>()
+                            .in(SysUser::getUsername, usernames))
+                    .stream().map(SysUser::getUsername).collect(Collectors.toSet());
+            for (PendingRow item : deduped) {
+                if (existing.contains(item.user().getUsername())) {
+                    failures.add(new UserImportResultVo.FailureRow(item.rowNo(), item.source().getUsername(),
+                            "登录名已存在"));
+                } else {
+                    toSave.add(item.user());
+                }
+            }
+        }
+        if (!toSave.isEmpty()) {
+            sysUserService.saveBatch(toSave);
+        }
+        log.info("用户 Excel 导入完成: total={}, success={}, failed={}", rows.size(), toSave.size(), failures.size());
+        return ApiResponse.success(new UserImportResultVo(rows.size(), toSave.size(), failures));
+    }
+
+    /**
+     * 导入行基础校验：必填与格式，返回 {@code null} 表示合法。
+     *
+     * @param row 导入行
+     * @return 失败原因，合法返回 {@code null}
+     */
+    private String validateImportRow(SysUserImportRow row) {
+        if (row.getUsername() == null || row.getUsername().isBlank()) {
+            return "登录名不能为空";
+        }
+        if (row.getUsername().length() > 64) {
+            return "登录名不能超过 64 个字符";
+        }
+        if (row.getPassword() == null || row.getPassword().isBlank()) {
+            return "密码不能为空";
+        }
+        if (row.getPassword().length() > 128) {
+            return "密码不能超过 128 个字符";
+        }
+        if (row.getPhone() != null && !row.getPhone().isBlank()
+                && !row.getPhone().matches("^1[3-9]\\d{9}$")) {
+            return "手机号格式不正确";
+        }
+        if (row.getEmail() != null && !row.getEmail().isBlank()
+                && !row.getEmail().matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")) {
+            return "邮箱格式不正确";
+        }
+        if (row.getGender() != null && !Gender.isValid(row.getGender())) {
+            return "性别取值非法，可选：" + Gender.describeAll();
+        }
+        return null;
+    }
+
+    /**
+     * 导入行转实体：BCrypt 加密，状态固定启用，性别空值交给数据库默认列值。
+     *
+     * @param row 导入行
+     * @return 待入库实体
+     */
+    private SysUser toImportUser(SysUserImportRow row) {
+        SysUser user = new SysUser();
+        user.setUsername(row.getUsername());
+        user.setPassword(passwordEncoder.encode(row.getPassword()));
+        user.setNickname(row.getNickname());
+        user.setRealName(row.getRealName());
+        user.setPhone(row.getPhone());
+        user.setEmail(row.getEmail());
+        user.setGender(row.getGender());
+        user.setStatus(UserStatus.ENABLED.getValue());
+        return user;
+    }
+
+    /**
+     * 实体转导出行：字典列转文本，密文与审计字段不出现在导出文件里。
+     *
+     * @param user      用户实体
+     * @param formatter 时间格式化器
+     * @return 导出行
+     */
+    private SysUserExportRow toExportRow(SysUser user, DateTimeFormatter formatter) {
+        SysUserExportRow row = new SysUserExportRow();
+        row.setUsername(user.getUsername());
+        row.setNickname(user.getNickname());
+        row.setRealName(user.getRealName());
+        row.setPhone(user.getPhone());
+        row.setEmail(user.getEmail());
+        // 文本口径与 Gender / UserStatus 枚举注释一致：0 未知、1 男、2 女；0 禁用、1 启用、2 锁定
+        row.setGender(switch (user.getGender() == null ? 0 : user.getGender()) {
+            case 1 -> "男";
+            case 2 -> "女";
+            default -> "未知";
+        });
+        row.setStatus(switch (user.getStatus() == null ? 1 : user.getStatus()) {
+            case 0 -> "禁用";
+            case 2 -> "锁定";
+            case 1 -> "启用";
+            default -> "未知";
+        });
+        row.setCreateTime(user.getCreateTime() != null ? formatter.format(user.getCreateTime()) : null);
+        return row;
     }
 
     /**

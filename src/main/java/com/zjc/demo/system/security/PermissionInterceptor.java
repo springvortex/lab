@@ -1,0 +1,94 @@
+package com.zjc.demo.system.security;
+
+import com.zjc.demo.common.constant.system.RolePermission;
+import com.zjc.demo.common.constant.web.ApiResponseConstant;
+import com.zjc.demo.common.web.ApiResponse;
+import com.zjc.demo.core.exception.BusinessException;
+import com.zjc.demo.core.security.CurrentUser;
+import com.zjc.demo.system.service.SysUserRoleService;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.util.List;
+import org.springframework.stereotype.Component;
+import org.springframework.web.method.HandlerMethod;
+import org.springframework.web.servlet.HandlerInterceptor;
+
+/**
+ * 权限点拦截器：登录校验（SaInterceptor）通过后，比对接口上的 {@link RequiresPermission} 注解。
+ *
+ * <p>
+ * 判定规则：先取当前用户角色码（Caffeine 缓存 60 秒，见 SysUserRoleService）；
+ * 持有 {@code admin} 直通；否则逐角色按 RolePermission 目录取权限点合集，
+ * 命中 {@code *} 或具体权限点即放行。不满足抛 {@code BusinessException(403)}，
+ * 走全局处理器的安全日志落库链路（sys_error_log 记 SECURITY 来源）。
+ *
+ * <p>
+ * 注册顺序必须是 {@code SaInterceptor(100) → 本拦截器(200)}：先保证已登录，
+ * 再做权限比对，{@link CurrentUser#id()} 才不会拿到 null。
+ *
+ * @author jiancai.zhong
+ */
+@Component
+public class PermissionInterceptor implements HandlerInterceptor {
+
+    /**
+     * 放行全部权限点的通配值，与 RolePermission.permissionsOf 的约定一致。
+     */
+    private static final String ALL_PERMISSIONS = "*";
+
+    private final SysUserRoleService sysUserRoleService;
+
+    /**
+     * 构造注入：拦截器与 Service 都由容器管理，切片测试 mock Service 即可覆盖全部用例，
+     * 不依赖 Sa-Token 的全局静态注册。
+     *
+     * @param sysUserRoleService 用户角色绑定服务
+     */
+    public PermissionInterceptor(SysUserRoleService sysUserRoleService) {
+        this.sysUserRoleService = sysUserRoleService;
+    }
+
+    /**
+     * 比对权限点：无注解的接口直接放行（只要求登录）。
+     *
+     * @param request  当前请求
+     * @param response 当前响应
+     * @param handler  目标处理器
+     * @return 放行返回 {@code true}
+     */
+    @Override
+    public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
+        if (!(handler instanceof HandlerMethod handlerMethod)) {
+            // 静态资源等非方法处理器不做权限比对
+            return true;
+        }
+        RequiresPermission annotation = handlerMethod.getMethodAnnotation(RequiresPermission.class);
+        if (annotation == null) {
+            return true;
+        }
+
+        List<String> roleCodes = sysUserRoleService.listRoleCodesByUserId(CurrentUser.id());
+        if (hasPermission(roleCodes, annotation.value())) {
+            return true;
+        }
+        throw new BusinessException(ApiResponseConstant.FORBIDDEN.code(),
+                "无权限执行该操作，需要权限点「" + annotation.value() + "」");
+    }
+
+    /**
+     * 判定角色合集是否命中权限点。
+     *
+     * @param roleCodes  当前用户角色码列表
+     * @param permission 所需权限点
+     * @return 命中返回 {@code true}
+     */
+    private boolean hasPermission(List<String> roleCodes, String permission) {
+        if (roleCodes.contains(RolePermission.ADMIN)) {
+            return true;
+        }
+        return roleCodes.stream().anyMatch(role -> {
+            List<String> owned = RolePermission.permissionsOf(role);
+            return owned.contains(ALL_PERMISSIONS) || owned.contains(permission);
+        });
+    }
+}

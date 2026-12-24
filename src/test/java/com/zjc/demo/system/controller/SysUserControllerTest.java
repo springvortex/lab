@@ -13,8 +13,10 @@ import com.jayway.jsonpath.JsonPath;
 import com.zjc.demo.common.constant.system.UserStatus;
 import com.zjc.demo.system.entity.SysUser;
 import com.zjc.demo.system.service.LoginAttemptService;
+import com.zjc.demo.system.service.SysUserRoleService;
 import com.zjc.demo.system.service.SysUserService;
 import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,8 +27,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
- * {@link SysUserController} 切片测试，顺带验证 {@code GlobalExceptionHandler} 的关键分支。
- * Service 全部 mock，不碰数据库。
+ * {@link SysUserController} 切片测试，顺带验证 {@code GlobalExceptionHandler} 与
+ * 权限拦截器的关键分支。Service 全部 mock，不碰数据库。
  *
  * @author jiancai.zhong
  */
@@ -49,6 +51,22 @@ class SysUserControllerTest {
     @MockitoBean
     private LoginAttemptService loginAttemptService;
 
+    /**
+     * 用户角色绑定服务：RbacConfig 装配的 PermissionInterceptor 会用它查角色码。
+     * 默认把登录用户（id 固定 1）stub 成 admin，走「直通」分支；
+     * 验证权限不足的用例单独覆盖 stub。
+     */
+    @MockitoBean
+    private SysUserRoleService sysUserRoleService;
+
+    /**
+     * 权限默认放行：切片里登录用户的 id 固定是 1（见 user()），stub 成 admin 后全部接口可访问。
+     */
+    @BeforeEach
+    void stubAdminRole() {
+        given(sysUserRoleService.listRoleCodesByUserId(any())).willReturn(List.of("admin"));
+    }
+
     @Test
     @DisplayName("详情：200 且不回传密码")
     void detailStripsPassword() throws Exception {
@@ -60,6 +78,18 @@ class SysUserControllerTest {
                 .andExpect(jsonPath("$.code").value(200))
                 .andExpect(jsonPath("$.data.username").value("admin"))
                 .andExpect(jsonPath("$.data.password").value(nullValue()));
+    }
+
+    @Test
+    @DisplayName("详情：角色无权限点 → 403，安全日志口径")
+    void detailWithoutPermission() throws Exception {
+        given(sysUserRoleService.listRoleCodesByUserId(any())).willReturn(List.of("viewer"));
+        given(sysUserService.getById(1L)).willReturn(user(1L, "admin"));
+
+        mockMvc.perform(get("/api/sys/users/1").header("Authorization", loginToken("admin")))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(403))
+                .andExpect(jsonPath("$.message").value("无权限执行该操作，需要权限点「sys:user:query」"));
     }
 
     @Test

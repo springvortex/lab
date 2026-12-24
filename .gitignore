@@ -39,3 +39,10 @@ build/
 /.workbuddy/
 .DS_Store
 /.openidea/
+
+### 本地环境与运行时数据 ###
+# compose 的本地环境变量只提交 .env.example
+.env
+# 文件上传示例的本地存储目录
+/data/uploads/
+/logs/

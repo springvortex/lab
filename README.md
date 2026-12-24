@@ -19,6 +19,8 @@ git clone -b release/v1.0.0 git@github.com:springvortex/lab.git
 | Flyway | 12.4.0 | 数据库迁移，**要引三个坐标**：`spring-boot-flyway`（Boot 4 把 Flyway 自动配置拆成了独立模块，缺了它启动时完全不跑迁移、零报错）、`flyway-core`、`flyway-database-postgresql`（Flyway 10 起各库支持被拆出，缺了报 `no database found for jdbc url`） |
 | MyBatis-Plus | 3.5.19 | 另有 `mybatis-plus-jsqlparser`——分页插件自 3.5.9 起被拆出，不引会编译不过 |
 | Sa-Token | 1.46.0 | 鉴权 + 无状态 JWT：`sa-token-spring-boot4-starter` + `sa-token-jwt`，装配与拦截器见 `SaTokenAuthConfig` |
+| Caffeine | — | 本地缓存（Boot 管理版本）：`@EnableCaching` + CaffeineCacheManager，见 `CacheConfig`；鉴权热路径的角色码查询已接入 |
+| FastExcel | 1.2.0 | Excel 导入导出（EasyExcel 停更后的官方继任，API 兼容），示例见用户导入导出接口 |
 | springdoc | 3.3.1 | Swagger UI，**大版本要跟 Boot 对齐**（2.x 对应 Boot 3，3.x 对应 Boot 4） |
 | jasypt | 6.1.1 | 配置项加密（PBEWITHHMACSHA512ANDAES_256） |
 | Lombok | — | 只用于编译期生成代码，不进运行期 classpath |
@@ -36,7 +38,10 @@ export JAVA_HOME=/path/to/jdk-25
 
 **第二步：数据库**
 
-默认配置指向远程库（见 `application-db.yaml`）。本地开发想换库用环境变量，不用改文件：
+最快的路子：`cp .env.example .env` 改掉两个密钥，然后 `docker compose up -d --build`，
+PG 17 + 应用一键起（见第 10 节容器化），Flyway 自动建表。
+
+不想用 Docker 就指向已有库。默认配置指向远程库（见 `application-db.yaml`）。本地开发想换库用环境变量，不用改文件：
 
 ```bash
 export DB_URL="jdbc:postgresql://localhost:5432/wechat?currentSchema=public"
@@ -52,7 +57,9 @@ export DB_USERNAME=postgres DB_PASSWORD=123456
 ```
 src/main/resources/db/
 ├── V20261224.1__init_full_schema.sql   全量初始化快照（结构）
-└── V20261224.2__init_full_data.sql     全量初始化快照（数据）
+├── V20261224.2__init_full_data.sql     全量初始化快照（数据）
+├── V20261224.3__create_sys_log_tables.sql  接口/报错日志两表
+└── V20261224.4__create_rbac_tables.sql     角色与用户角色绑定
 ```
 
 版本号 = **日期 + 当日序号**，全局唯一，顺延递增。**不要改已执行过的脚本**（Flyway 会校验
@@ -92,14 +99,18 @@ com.zjc.demo
 │   ├── aop/                    WebLogAspect：接口出入参、耗时、打码与接口日志采集
 │   ├── async/                  MDC 透传 + 异步耗时埋点
 │   ├── client/                 出站请求的 traceId 透传
-│   ├── config/                 各项配置
+│   ├── config/                 各项配置（Sa-Token 装配、CacheConfig 等）
 │   ├── exception/              BusinessException + 全局处理器（报错日志埋点）
 │   ├── filter/                 TraceIdFilter
 │   ├── log/                    日志脱敏转换器 + 接口/报错日志事件（ApiAccessEvent、ErrorReportEvent）
+│   ├── ratelimit/              @RateLimit 限流 + @RepeatSubmit 防重复提交（注解 + 切面）
+│   ├── security/               CurrentUser：当前登录用户上下文工具
 │   └── typehandler/            PgJsonbTypeHandler：jsonb 列 TypeHandler
 ├── system/                     业务模块：系统管理
-│   ├── controller/             SysUserController、DictController
+│   ├── config/                 RbacConfig：权限拦截器注册（order 200）
+│   ├── controller/             SysUserController、SysRoleController、AuthController、FileController
 │   ├── log/                    SysLogRecorder：接口/报错日志异步落库
+│   ├── security/               @RequiresPermission 注解 + PermissionInterceptor 权限比对
 │   └── dto/ entity/ mapper/ service/
 └── jasypt/                     业务模块：配置项加解密
 ```
@@ -111,13 +122,25 @@ com.zjc.demo
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| POST | `/api/sys/users` | 新增用户 |
-| GET | `/api/sys/users/{id}` | 用户详情 |
-| GET | `/api/sys/users` | 分页查询（keyword / status / deptId） |
-| PUT | `/api/sys/users/{id}` | 修改，`password` 留空表示不改密码 |
-| PUT | `/api/sys/users/{id}/status` | 改状态 |
-| DELETE | `/api/sys/users/{id}` | 删除（逻辑删除） |
 | POST | `/api/sys/login` | 登录，返回无状态 JWT；连续失败 5 次临时锁定 15 分钟 |
+| GET | `/api/sys/me` | 当前用户信息（角色码 + 权限点合集，前端按钮级显隐用） |
+| POST | `/api/sys/logout` | 登出（无状态模式由前端丢弃 token） |
+| POST | `/api/sys/renew` | token 换发：校验旧 token 后签发全新 JWT，前端过期前滑动调用 |
+| POST | `/api/sys/users` | 新增用户（权限点 `sys:user:create`） |
+| GET | `/api/sys/users/{id}` | 用户详情（`sys:user:query`） |
+| GET | `/api/sys/users` | 分页查询（`sys:user:query`；keyword / status / deptId） |
+| PUT | `/api/sys/users/{id}` | 修改（`sys:user:update`），`password` 留空表示不改密码 |
+| PUT | `/api/sys/users/{id}/status` | 改状态（`sys:user:update`） |
+| DELETE | `/api/sys/users/{id}` | 删除（`sys:user:delete`，逻辑删除） |
+| GET | `/api/sys/users/export` | 导出用户 Excel（`sys:user:export`；同一用户 60 秒限 5 次） |
+| POST | `/api/sys/users/import` | 导入用户 Excel（`sys:user:import`；失败行明细返回，10 秒防重复提交） |
+| PUT | `/api/sys/users/{id}/roles` | 分配用户角色（`sys:user:role:assign`，全量替换） |
+| GET | `/api/sys/users/{id}/roles` | 查询用户角色码（`sys:user:query`） |
+| POST | `/api/sys/roles` | 新建角色（`sys:role:manage`） |
+| DELETE | `/api/sys/roles/{id}` | 删除角色并级联解绑（`sys:role:manage`） |
+| GET | `/api/sys/roles` | 分页查询角色（`sys:role:manage`） |
+| POST | `/api/files` | 上传文件（示例：扩展名白名单，2 秒防重复提交） |
+| GET | `/api/files/{yyyyMM}/{name}` | 下载文件（示例：路径穿越防护） |
 | GET | `/api/sys/dicts` | 列出全部字典类型 |
 | GET | `/api/sys/dicts/{type}` | 查字典项，如 `user-status` |
 | GET | `/api/jasypt/encrypt` | 生成密文（prod 环境接口不存在） |
@@ -145,8 +168,27 @@ com.zjc.demo
 
 **鉴权走 Sa-Token 的无状态 JWT。** 除登录与文档端点（白名单见 `SaTokenAuthConfig`）外，接口都要求
 已登录：请求带 `Authorization: <token>` 头，token 从登录接口的 `data.tokenValue` 拿。服务端不存
-会话：不能踢人下线、不能续期，登出由前端丢弃 token 完成；`timeout` 即 JWT 有效期（默认 7 天）。
+会话：不能踢人下线、不能服务端续期，登出由前端丢弃 token 完成（`/api/sys/logout` 只保语义完整）；
+要保登录态就在过期前调 `/api/sys/renew` 换发新 token（旧 token 在剩余有效期内依然可用，
+属无状态模式的固有边界）。`timeout` 即 JWT 有效期（默认 7 天）。
 未登录访问统一返回 401；登录失败锁定按登录名与 IP 双维度计数，发生在签发之前，与无状态无关。
+
+**RBAC 是「角色表 + 权限点注解」的最小实现，权限点不入库。** 接口需要权限时挂
+`@RequiresPermission("sys:user:create")`，`PermissionInterceptor`（注册 order 200，晚于登录校验）
+取当前用户角色码比对；持有内置 `admin` 角色直通全部接口。角色 → 权限点的映射在常量类
+`RolePermission`（fork 要表驱动时加 `sys_role_permission` 表并改拦截器取数即可，注解零改动）。
+`GET /api/sys/me` 返回角色码与权限点合集，前端按钮级显隐直接用。角色码查询是鉴权热路径，
+已接 Caffeine 缓存（60 秒），改绑定 / 删角色会同步失效缓存，权限即时生效。
+不满足权限抛 403，走安全日志落库链路（sys_error_log 记 SECURITY 来源）。
+
+**本地缓存用 Caffeine，`@Cacheable` 直接用。** `CacheConfig` 开了 `@EnableCaching`，
+CaffeineCacheManager 写后 60 秒过期、按需创建 cacheNames，业务加缓存零配置；
+集群要共享时把 CacheManager 换成 Redis 实现，注解代码不动。注意坑 11（自调用失效）。
+
+**通用限流 / 防重复提交是两个注解。** `@RateLimit(max, windowSeconds, dimension)` 按
+IP / 用户 / 全局做固定窗口计数，超限 429（导出接口挂了 USER 维度 60 秒 5 次）；
+`@RepeatSubmit(intervalSeconds)` 拦「同调用方 + 同参数」的重复提交，业务抛异常会撤销标记
+允许立即重试（上传接口挂了 2 秒防手抖）。都是单机内存实现，多实例各算各的，接 Redis 换切面实现即可。
 
 **接口与报错日志自动落库。** `WebLogAspect` 把每次请求的出入参（脱敏 + 8KB 截断）异步写入
 `sys_api_log`；`GlobalExceptionHandler` 命中规则时异步写入 `sys_error_log`：5xx 全记（SYSTEM）、
@@ -279,7 +321,28 @@ pub 里把它配成比上传上限略大，就是为了让响应能送出去；�
 `PgJsonbTypeHandler`：`setObject(i, value, Types.OTHER)` 让该参数以「类型未指定」发送，由服务端
 按目标列转译。不要改全局 `stringtype=unspecified`——会影响所有字符串参数，掩盖其他列的类型错误。
 
+**11. `@Cacheable` 自调用不生效。** 同一个 Bean 里 `this.method()` 调用带缓存注解的方法，走的是
+原始对象不是代理，缓存静默失效且不报错。本仓库的用法都是「拦截器 / Controller 调 Service」
+（跨 Bean，走代理）所以没踩到；要在 Service 内部复用缓存方法时，把查询拆到另一个 Bean，
+或注入自身代理。同理 `@CacheEvict` 的方法也必须从外部调用。
+
 ## 10. 容器化
+
+**一键起全环境（推荐）**：`cp .env.example .env` 改掉 `JWT_SECRET_KEY` 与
+`JASYPT_ENCRYPTOR_PASSWORD`（compose 对这两个做了强制校验，不配直接报错），然后：
+
+```bash
+docker compose up -d --build     # app + PG 17，Flyway 自动建表初始化
+docker compose logs -f app       # 看启动日志
+docker compose down              # 停止；加 -v 连数据卷一起清
+```
+
+app 以 prod profile 跑（Swagger 关闭），`DB_URL` 指向 compose 网络里的 db；
+Redis 以注释块预留（项目当前未接，fork 按需解开）。两个密钥的含义：
+`JWT_SECRET_KEY` 签发登录态（泄露等于任何人可伪造登录），`JASYPT_ENCRYPTOR_PASSWORD`
+解配置文件里的 `ENC()` 密文。
+
+**单镜像方式**：
 
 ```bash
 mvn clean package -DskipTests
@@ -314,6 +377,7 @@ curl localhost:8000/actuator/health          # status 应为 UP
 curl -X POST localhost:8000/api/sys/login -H "Content-Type: application/json" \
      -d '{"username":"demo","password":"你的密码"}'    # data.tokenValue 即 token
 curl -H "Authorization: <token>" localhost:8000/api/sys/dicts            # ["gender","user-status"]
+curl -H "Authorization: <token>" localhost:8000/api/sys/me               # 角色 + 权限点合集
 curl -H "Authorization: <token>" "localhost:8000/api/sys/users?current=1&size=10"
 ```
 

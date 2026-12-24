@@ -1,0 +1,39 @@
+# 更新日志
+
+格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
+版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
+
+## [1.0.0] - 2026-12-24
+
+脚手架首个完整版本：从零搭好 Spring Boot 4 后端骨架，fork 即可开业务。
+
+### 新增
+
+- **基础骨架**：统一响应（`code` 即 HTTP 状态码）、全局异常处理、traceId 全链路
+  （Filter 生成 → MDC → 响应头 → 出站透传 → 异步线程）、参数校验、Long 转字符串、
+  虚拟线程、优雅停机
+- **鉴权（Sa-Token 无状态 JWT）**：全局登录拦截（白名单外全部 `checkLogin`）、登录失败锁定
+  （登录名 + IP 双维度）、`/api/sys/me` 当前用户信息、`/api/sys/logout` 登出、
+  `/api/sys/renew` token 换发（无状态续期）
+- **RBAC 最小集**：`sys_role` / `sys_user_role` 两表（Flyway V20261224.4，内置 admin 角色与初始绑定）、
+  `@RequiresPermission` 权限点注解 + `PermissionInterceptor` 比对（`admin` 直通）、
+  角色 → 权限点映射常量 `RolePermission`（表驱动留给 fork 扩展）
+- **接口与报错日志落库**：`sys_api_log` / `sys_error_log`（雪花主键、jsonb、审计字段齐全），
+  切面采集 + 异步落库（有界队列防背压），报错只记 5xx 与 403/429（安全审计口径），
+  敏感字段两层脱敏
+- **本地缓存**：`@EnableCaching` + CaffeineCacheManager（写后 60 秒过期、按需创建），
+  鉴权热路径的角色码查询已接入，变更同步失效
+- **通用限流 / 防重复提交**：`@RateLimit`（IP / 用户 / 全局固定窗口，超限 429）、
+  `@RepeatSubmit`（同调用方同参数防手抖，业务失败撤销标记）
+- **示例模块**：文件上传下载（扩展名白名单 + 路径穿越防护 + 本地磁盘存储）、
+  用户 Excel 导入导出（FastExcel；导入失败行明细返回、防重复提交）
+- **容器化**：三阶段 Dockerfile（jarmode 分层）、`docker-compose.yml`（app + PG 17，
+  Redis 注释预留，密钥强制必填）、`.env.example`
+- **文档**：README 全量约定与踩坑记录、CHANGELOG
+
+### 构建
+
+- Spring Boot 4.2.1 / JDK 25；安全版本显式锁定：pgjdbc 42.7.15、jasypt 6.1.1、
+  BouncyCastle 1.87、Sa-Token 1.46.0（Boot 4 专用 starter）、MyBatis-Plus 3.5.19（boot4 starter）
+- 测试：JUnit 5 + Mockito + Testcontainers（jsonb roundtrip 与 401/403 日志链路集成用例，
+  本机无 Docker 自动跳过，CI 全量跑）

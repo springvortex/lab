@@ -47,6 +47,8 @@
         <sa-token.version>1.46.0</sa-token.version>
         <!-- pgjdbc：42.7.15 修复 14 个安全公告（SQL 注入/TLS 回退/NUL 参数注入等，全部影响 ≤42.7.14），显式锁版本防止 Boot 管理值落后 -->
         <postgresql.version>42.7.15</postgresql.version>
+        <!-- FastExcel：EasyExcel 停更后的官方继任（原班人马维护），API 兼容 EasyExcel -->
+        <fastexcel.version>1.2.0</fastexcel.version>
     </properties>
 
     <dependencies>
@@ -132,6 +134,23 @@
             <groupId>cn.dev33</groupId>
             <artifactId>sa-token-jwt</artifactId>
             <version>${sa-token.version}</version>
+        </dependency>
+
+        <!-- 本地缓存：Caffeine 作为 CacheManager 实现，纯本地零外部依赖；Redis 留给 fork 项目按需替换 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-cache</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.github.ben-manes.caffeine</groupId>
+            <artifactId>caffeine</artifactId>
+        </dependency>
+
+        <!-- Excel 导入导出（示例模块）：FastExcel 内置 POI，无需额外引入 -->
+        <dependency>
+            <groupId>cn.idev.excel</groupId>
+            <artifactId>fastexcel</artifactId>
+            <version>${fastexcel.version}</version>
         </dependency>
 
         <!-- MyBatis-Plus，勿再引原生 mybatis-spring-boot-starter -->

@@ -86,12 +86,17 @@ public class SaTokenAuthConfig implements WebMvcConfigurer {
     /**
      * 登录校验拦截器：未登录请求抛 NotLoginException，由 GlobalExceptionHandler 统一翻译成 401。
      *
+     * <p>
+     * order 固定 100：RBAC 的 {@code PermissionInterceptor} 注册为 200，
+     * 必须先保证已登录、拿到用户主键后才有资格做权限比对。
+     *
      * @param registry 拦截器注册表
      */
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(new SaInterceptor(handle -> StpUtil.checkLogin()))
                 .addPathPatterns("/**")
-                .excludePathPatterns(EXCLUDE_PATHS);
+                .excludePathPatterns(EXCLUDE_PATHS)
+                .order(100);
     }
 }
