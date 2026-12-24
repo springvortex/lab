@@ -160,14 +160,16 @@ public class GlobalExceptionHandler {
     /**
      * 请求体无法解析（JSON 格式错误或缺失）。
      *
+     * <p>
+     * 响应给固定文案：{@code getMessage()} 可能带出内部类名与字段结构，细节只留服务端日志。
+     *
      * @param e 消息解析异常
      * @return 400 响应
      */
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ApiResponse<Void>> handleNotReadable(HttpMessageNotReadableException e) {
         log.warn("请求体解析失败: {}", e.getMessage());
-        String message = e.getMessage() != null ? e.getMessage() : ApiResponseConstant.BAD_REQUEST.message();
-        return ApiResponse.<Void>failure(ApiResponseConstant.BAD_REQUEST.code(), message).toResponseEntity();
+        return ApiResponse.<Void>failure(ApiResponseConstant.BAD_REQUEST).toResponseEntity();
     }
 
     /**
