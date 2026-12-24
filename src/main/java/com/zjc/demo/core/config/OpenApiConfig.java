@@ -58,7 +58,7 @@ public class OpenApiConfig {
 
 		return new OpenAPI().servers(List.of(server))
 				.info(new Info().title("SpringVortexDemo API").description("Spring Boot 4 脚手架模板接口文档").version("0.0.1")
-						.contact(new Contact().name("jiancai.zhong")).license(new License().name("Apache 2.0")))
+						.contact(new Contact().name("jiancai.zhong")).license(new License().name("MIT")))
 				.components(new Components().addSecuritySchemes("traceId",
 						new SecurityScheme().type(SecurityScheme.Type.APIKEY).in(SecurityScheme.In.HEADER)
 								.name(TraceConstant.HEADER_NAME).description("链路追踪 ID，可留空；服务端会自动生成并写回响应头")));

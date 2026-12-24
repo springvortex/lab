@@ -9,9 +9,10 @@ import java.util.regex.Pattern;
  * 日志脱敏转换器，在 logback-spring.xml 里注册为 {@code %desensitize} 替换 {@code %msg} 使用。
  *
  * <p>
- * 只兜底自由文本：身份证（保留前六后四）、银行卡（16 位且过 Luhn 校验才打码，防止误伤雪花 ID、
- * 订单号）、手机号（保留前三后四）。JSON 里的 password 等无格式字段由 {@code WebLogAspect}
- * 按字段名打码，不在这里处理；异常堆栈（%ex）也不经过本转换器。
+ * 只兜底自由文本：身份证（18 位保留前六后四、15 位老证保留前六后三）、
+ * 银行卡（16/19 位且过 Luhn 校验才打码，防止误伤雪花 ID、订单号）、手机号（保留前三后四）。
+ * JSON 里的 password 等无格式字段由 {@code WebLogAspect} 按字段名打码，不在这里处理；
+ * 异常堆栈（%ex）也不经过本转换器。
  *
  * <p>
  * 长模式必须先跑：手机号 11 位的数字段会出现在身份证里，顺序错了会把证件号打烂。
@@ -24,8 +25,15 @@ public class LogDesensitizeConverter extends MessageConverter {
     private static final Pattern IDCARD_PATTERN =
             Pattern.compile("(?<!\\d)(\\d{6})\\d{8}(\\d{3}[\\dXx])(?!\\d)");
 
-    /** 银行卡按 16 位整段识别，是否真卡号交给 Luhn 校验；雪花 ID 19 位、时间戳 13 位，天然不误伤 */
+    /** 老版 15 位身份证：6 地址码 + 6 日期码 + 3 顺序码，同样带边界断言 */
+    private static final Pattern IDCARD_15_PATTERN =
+            Pattern.compile("(?<!\\d)(\\d{6})\\d{6}(\\d{3})(?!\\d)");
+
+    /** 银行卡按 16 位整段识别，是否真卡号交给 Luhn 校验；时间戳 13 位天然不误伤 */
     private static final Pattern BANK_PATTERN = Pattern.compile("(?<!\\d)(\\d{16})(?!\\d)");
+
+    /** 19 位银联借记卡同样整段识别 + Luhn 校验，边界断言防误伤更长/更短的数字串 */
+    private static final Pattern BANK_19_PATTERN = Pattern.compile("(?<!\\d)(\\d{19})(?!\\d)");
 
     /** 手机号 11 位，同样带边界断言 */
     private static final Pattern PHONE_PATTERN = Pattern.compile("(?<!\\d)(1[3-9]\\d)\\d{4}(\\d{4})(?!\\d)");
@@ -37,7 +45,9 @@ public class LogDesensitizeConverter extends MessageConverter {
             return msg;
         }
         msg = maskByPattern(msg, IDCARD_PATTERN, 8);
-        msg = maskBankCard(msg);
+        msg = maskByPattern(msg, IDCARD_15_PATTERN, 6);
+        msg = maskByLuhn(msg, BANK_PATTERN);
+        msg = maskByLuhn(msg, BANK_19_PATTERN);
         msg = PHONE_PATTERN.matcher(msg).replaceAll("$1****$2");
         return msg;
     }
@@ -62,18 +72,21 @@ public class LogDesensitizeConverter extends MessageConverter {
     }
 
     /**
-     * 16 位数字段过 Luhn 校验后按「前四后四」打码，校验不过原样保留。
+     * 数字段过 Luhn 校验后按「前四后四」打码，校验不过原样保留。
+     * 16 位与 19 位两种卡长各自带边界断言，不会互相误伤，也不影响雪花 ID / 时间戳。
      *
-     * @param msg 原文
+     * @param msg     原文
+     * @param pattern 卡号位数的整段识别正则
      * @return 打码后的文本
      */
-    private String maskBankCard(String msg) {
-        Matcher matcher = BANK_PATTERN.matcher(msg);
+    private String maskByLuhn(String msg, Pattern pattern) {
+        Matcher matcher = pattern.matcher(msg);
         StringBuilder sb = new StringBuilder();
         while (matcher.find()) {
             String digits = matcher.group(1);
             String replacement = passesLuhn(digits)
-                    ? digits.substring(0, 4) + "*".repeat(8) + digits.substring(12)
+                    ? digits.substring(0, 4) + "*".repeat(digits.length() - 8)
+                            + digits.substring(digits.length() - 4)
                     : digits;
             matcher.appendReplacement(sb, Matcher.quoteReplacement(replacement));
         }

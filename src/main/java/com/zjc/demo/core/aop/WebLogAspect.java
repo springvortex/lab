@@ -32,7 +32,7 @@ import java.util.regex.Pattern;
 public class WebLogAspect {
 
     /**
-     * 返回值日志最大长度，超出部分截断
+     * 入参 / 返回值日志最大长度，超出部分截断
      */
     private static final int MAX_LOG_LENGTH = 2000;
     /**
@@ -79,7 +79,8 @@ public class WebLogAspect {
         String target = joinPoint.getTarget().getClass().getSimpleName() + "." + joinPoint.getSignature().getName()
                 + "()";
 
-        log.info("==> {} {} | {} | args={}", httpMethod, uri, target, formatArgs(joinPoint.getArgs()));
+        log.info("==> {} {} | {} | args={}", httpMethod, uri, target,
+                truncate(formatArgs(joinPoint.getArgs())));
 
         long startTime = System.currentTimeMillis();
         try {
@@ -111,7 +112,7 @@ public class WebLogAspect {
     }
 
     /**
-     * 入参格式化为 JSON。跳过不适合序列化的对象，仅记录类型名；入参不截断。
+     * 入参格式化为 JSON。跳过不适合序列化的对象，仅记录类型名。
      *
      * @param args 入参数组
      * @return JSON 字符串
@@ -173,10 +174,16 @@ public class WebLogAspect {
         if (result == null) {
             return NULL_VALUE;
         }
-        String json = formatObject(result);
-        if (json.length() > MAX_LOG_LENGTH) {
-            return json.substring(0, MAX_LOG_LENGTH) + "...(truncated)";
-        }
-        return json;
+        return truncate(formatObject(result));
+    }
+
+    /**
+     * 超长截断，入参与返回值共用 {@link #MAX_LOG_LENGTH} 上限，防止大 payload 刷爆 info 日志。
+     *
+     * @param json 原文
+     * @return 截断后的文本
+     */
+    private String truncate(String json) {
+        return json.length() > MAX_LOG_LENGTH ? json.substring(0, MAX_LOG_LENGTH) + "...(truncated)" : json;
     }
 }

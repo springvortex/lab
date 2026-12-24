@@ -1,7 +1,7 @@
 package com.zjc.demo.core.async;
 
 import io.micrometer.core.instrument.MeterRegistry;
-import lombok.RequiredArgsConstructor;
+import io.micrometer.core.instrument.Timer;
 import java.util.concurrent.TimeUnit;
 import org.springframework.core.task.TaskDecorator;
 
@@ -11,7 +11,6 @@ import org.springframework.core.task.TaskDecorator;
  *
  * @author jiancai.zhong
  */
-@RequiredArgsConstructor
 public class AsyncTaskMetricsDecorator implements TaskDecorator {
 
     /**
@@ -20,9 +19,18 @@ public class AsyncTaskMetricsDecorator implements TaskDecorator {
     public static final String TIMER_NAME = "app.async.task";
 
     /**
-     * 指标注册表，由 actuator 自动配置提供。
+     * 构造时注册并缓存的计时器，避免每次任务执行都查注册表。
      */
-    private final MeterRegistry meterRegistry;
+    private final Timer timer;
+
+    /**
+     * 构造装饰器并注册计时器。
+     *
+     * @param meterRegistry 指标注册表，由 actuator 自动配置提供
+     */
+    public AsyncTaskMetricsDecorator(MeterRegistry meterRegistry) {
+        this.timer = Timer.builder(TIMER_NAME).description("异步任务执行耗时").register(meterRegistry);
+    }
 
     /**
      * 用计时逻辑包装任务。耗时用 {@code nanoTime()} 计算，不受系统时间调整影响。
@@ -37,7 +45,7 @@ public class AsyncTaskMetricsDecorator implements TaskDecorator {
             try {
                 runnable.run();
             } finally {
-                meterRegistry.timer(TIMER_NAME).record(System.nanoTime() - start, TimeUnit.NANOSECONDS);
+                timer.record(System.nanoTime() - start, TimeUnit.NANOSECONDS);
             }
         };
     }
