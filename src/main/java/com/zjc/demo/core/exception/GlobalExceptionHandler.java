@@ -1,5 +1,6 @@
 package com.zjc.demo.core.exception;
 
+import cn.dev33.satoken.exception.NotLoginException;
 import com.zjc.demo.common.constant.web.ApiResponseConstant;
 import com.zjc.demo.common.web.ApiResponse;
 import lombok.extern.slf4j.Slf4j;
@@ -83,6 +84,23 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResponse<Void>> handleBusinessException(BusinessException e) {
         log.warn("业务异常: code={}, message={}", e.getCode(), e.getMessage());
         return ApiResponse.<Void>failure(e.getCode(), e.getMessage()).toResponseEntity();
+    }
+
+    /**
+     * Sa-Token 未登录（未携带 token、token 过期或校验失败）。
+     *
+     * <p>
+     * 登录校验拦截器（见 SaTokenAuthConfig）抛出的 {@link NotLoginException} 统一翻译成 401，
+     * 文案固定，不区分具体原因，避免暴露 token 校验细节。
+     *
+     * @param e 未登录异常
+     * @return 401 响应
+     */
+    @ExceptionHandler(NotLoginException.class)
+    public ResponseEntity<ApiResponse<Void>> handleNotLogin(NotLoginException e) {
+        log.info("未登录访问: {}", e.getMessage());
+        return ApiResponse.<Void>failure(ApiResponseConstant.UNAUTHORIZED.code(),
+                "未登录或登录已过期，请重新登录").toResponseEntity();
     }
 
     /**

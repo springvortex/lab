@@ -1,5 +1,7 @@
 package com.zjc.demo.system.controller;
 
+import cn.dev33.satoken.stp.SaTokenInfo;
+import cn.dev33.satoken.stp.StpUtil;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.zjc.demo.common.constant.system.Gender;
@@ -9,6 +11,7 @@ import com.zjc.demo.common.web.ApiResponse;
 import com.zjc.demo.common.web.PageResult;
 import com.zjc.demo.core.exception.BusinessException;
 import com.zjc.demo.system.dto.LoginDto;
+import com.zjc.demo.system.dto.LoginVo;
 import com.zjc.demo.system.dto.SysUserDto;
 import com.zjc.demo.system.entity.SysUser;
 import com.zjc.demo.system.service.LoginAttemptService;
@@ -207,22 +210,23 @@ public class SysUserController {
     }
 
     /**
-     * 登录：校验密码并刷新最近登录信息，成功后清零失败计数。
+     * 登录：校验密码、刷新最近登录信息并签发 JWT 登录态。
      *
      * <p>
      * 失败锁定按登录名与客户端 IP 两个维度在内存里计数（见 {@link LoginAttemptService}）：
      * 登录名连续失败 5 次锁 15 分钟，IP 窗口内失败过多则限流，均与 {@code UserStatus.LOCKED}
      * 的手工锁号互不影响。用户不存在与密码错误返回同一提示防枚举，用户不存在时对假密文跑一次
-     * {@code matches} 抹平时序差异。当前仅返回用户主键，接 JWT / session 在此处签发登录态。
+     * {@code matches} 抹平时序差异。登录态用 Sa-Token 的无状态 JWT（见 SaTokenAuthConfig）：
+     * 服务端不存会话，不能踢人下线、不能续期，登出由前端丢弃 token 完成。
      *
      * @param loginDto 登录入参
      * @param request  请求，取客户端 IP 刷 last_login_ip 并做 IP 维度限流
-     * @return 用户主键；接登录态后应替换为 token
+     * @return 登录态：token 请求头名、token 值与用户主键
      * @throws BusinessException IP 被限流或锁定期内抛 429；账号密码不符抛 401；状态非启用抛 403
      */
     @PostMapping("/api/sys/login")
     @Operation(summary = "登录")
-    public ApiResponse<Long> login(@RequestBody @Valid LoginDto loginDto, HttpServletRequest request) {
+    public ApiResponse<LoginVo> login(@RequestBody @Valid LoginDto loginDto, HttpServletRequest request) {
         String username = loginDto.getUsername();
         String ip = clientIp(request);
         if (loginAttemptService.isIpThrottled(ip)) {
@@ -251,7 +255,10 @@ public class SysUserController {
         user.setLastLoginTime(LocalDateTime.now());
         user.setLastLoginIp(ip);
         sysUserService.updateById(user);
-        return ApiResponse.success(user.getId());
+        // 无状态 JWT：签发即返回，服务端不落会话
+        StpUtil.login(user.getId());
+        SaTokenInfo tokenInfo = StpUtil.getTokenInfo();
+        return ApiResponse.success(new LoginVo(tokenInfo.getTokenName(), tokenInfo.getTokenValue(), user.getId()));
     }
 
     /**

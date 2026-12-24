@@ -1,0 +1,16 @@
+sa-token:
+  # token 请求头名：后续请求按「Authorization: <tokenValue>」携带（值为裸 token，不加 Bearer 前缀）
+  token-name: Authorization
+  # token 有效期（秒）：无状态模式下即 JWT 的 exp，7 天
+  timeout: 604800
+  # 无状态 JWT 无法在服务端续期，活跃检查必须关闭（-1 = 不启用）
+  active-timeout: -1
+  # 允许同一账号多端同时登录，各端各自持有独立 token
+  is-concurrent: true
+  # 只从 header 读 token，不写 cookie（纯前后端分离）
+  is-read-header: true
+  is-read-cookie: false
+  # JWT 签名密钥：生产必须用环境变量覆盖（至少 32 字符）；泄露等于任何人可伪造登录态
+  jwt-secret-key: ${JWT_SECRET_KEY:dev-only-secret-0123456789abcdefghijklmn}
+  # 不打印控制台字符画
+  is-print: false

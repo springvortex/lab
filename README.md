@@ -1,6 +1,6 @@
 # 脚手架先搭好，剩下只管写业务
 
-Spring Boot 4.1.1 + JDK 25 的后端模板：统一响应、全局异常、链路追踪、参数校验、MyBatis-Plus 全套配好，
+Spring Boot 4.2.1 + JDK 25 的后端模板：统一响应、全局异常、链路追踪、参数校验、Sa-Token 鉴权、MyBatis-Plus 全套配好，
 拿到就能开新模块，不用每次从零配一遍。
 
 ```bash
@@ -13,13 +13,14 @@ git clone -b release/v1.0.0 git@github.com:springvortex/lab.git
 
 | 组件 | 版本 | 说明 |
 |---|---|---|
-| Spring Boot | 4.1.1 | 父 POM 统一管理版本 |
+| Spring Boot | 4.2.1 | 父 POM 统一管理版本 |
 | JDK | 25 | 构建和运行都必须是 25 |
-| PostgreSQL | 17.6 | 驱动 42.7.13 |
+| PostgreSQL | 17.6 | 驱动 42.7.15（显式锁版本，旧版有安全公告） |
 | Flyway | 12.4.0 | 数据库迁移，**要引三个坐标**：`spring-boot-flyway`（Boot 4 把 Flyway 自动配置拆成了独立模块，缺了它启动时完全不跑迁移、零报错）、`flyway-core`、`flyway-database-postgresql`（Flyway 10 起各库支持被拆出，缺了报 `no database found for jdbc url`） |
-| MyBatis-Plus | 3.5.17 | 另有 `mybatis-plus-jsqlparser`——分页插件自 3.5.9 起被拆出，不引会编译不过 |
-| springdoc | 3.1.1 | Swagger UI，**大版本要跟 Boot 对齐**（2.x 对应 Boot 3，3.x 对应 Boot 4） |
-| jasypt | 4.0.4 | 配置项加密，4.x 起才支持 Boot 4 |
+| MyBatis-Plus | 3.5.19 | 另有 `mybatis-plus-jsqlparser`——分页插件自 3.5.9 起被拆出，不引会编译不过 |
+| Sa-Token | 1.46.0 | 鉴权 + 无状态 JWT：`sa-token-spring-boot4-starter` + `sa-token-jwt`，装配与拦截器见 `SaTokenAuthConfig` |
+| springdoc | 3.3.1 | Swagger UI，**大版本要跟 Boot 对齐**（2.x 对应 Boot 3，3.x 对应 Boot 4） |
+| jasypt | 6.1.1 | 配置项加密（PBEWITHHMACSHA512ANDAES_256） |
 | Lombok | — | 只用于编译期生成代码，不进运行期 classpath |
 
 另外还有 Actuator、RestClient、AspectJ、Validation、devtools，都在 `pom.xml` 里，每个依赖上方有一行用途说明。
@@ -74,7 +75,8 @@ mvn spring-boot:run
 | Swagger UI | http://localhost:8000/swagger-ui/index.html |
 | 健康检查 | http://localhost:8000/actuator/health |
 
-Swagger 打开默认停在「系统 API」分组。
+Swagger 打开默认停在「系统 API」分组。调业务接口先点右上角 **Authorize**，把登录返回的
+`data.tokenValue` 原样粘进 Authorization（不带 Bearer 前缀），之后的请求会自动带上。
 
 ## 3. 项目结构
 
@@ -113,7 +115,7 @@ com.zjc.demo
 | PUT | `/api/sys/users/{id}` | 修改，`password` 留空表示不改密码 |
 | PUT | `/api/sys/users/{id}/status` | 改状态 |
 | DELETE | `/api/sys/users/{id}` | 删除（逻辑删除） |
-| POST | `/api/sys/login` | 登录，连续失败 5 次临时锁定 15 分钟 |
+| POST | `/api/sys/login` | 登录，返回无状态 JWT；连续失败 5 次临时锁定 15 分钟 |
 | GET | `/api/sys/dicts` | 列出全部字典类型 |
 | GET | `/api/sys/dicts/{type}` | 查字典项，如 `user-status` |
 | GET | `/api/jasypt/encrypt` | 生成密文（prod 环境接口不存在） |
@@ -139,6 +141,11 @@ com.zjc.demo
 回填响应体 → 出站请求自动带上 → 异步线程由 `TaskDecorator` 透传。
 排查时一条命令捞完整链路：`grep '<traceId>' logs/*/*.log`。
 
+**鉴权走 Sa-Token 的无状态 JWT。** 除登录与文档端点（白名单见 `SaTokenAuthConfig`）外，接口都要求
+已登录：请求带 `Authorization: <token>` 头，token 从登录接口的 `data.tokenValue` 拿。服务端不存
+会话：不能踢人下线、不能续期，登出由前端丢弃 token 完成；`timeout` 即 JWT 有效期（默认 7 天）。
+未登录访问统一返回 401；登录失败锁定按登录名与 IP 双维度计数，发生在签发之前，与无状态无关。
+
 **实体继承 `BaseEntity`。** 主键（雪花 ID）、逻辑删除、审计字段都在基类，时间字段由
 `MybatisPlusMetaObjectHandler` 自动填充，业务代码不用手写 `setCreateTime`。
 
@@ -159,10 +166,11 @@ com.zjc.demo
 | `config/application-cors.yaml` | 跨域、Long 转 String |
 | `config/application-db.yaml` | 数据源、Hikari、MyBatis-Plus |
 | `config/application-jasypt.yaml` | 加密算法与前后缀 |
+| `config/application-sa.yaml` | Sa-Token：token 头名、有效期、JWT 密钥（生产用 `JWT_SECRET_KEY` 环境变量覆盖） |
 | `config/application-{dev,test,prod}.yaml` | 环境差异项：接口文档开关、加密密钥 |
 
 优先级：后激活的 profile 覆盖先激活的——`include` 进来的在前、`active` 指定的在后
-（启动日志的激活顺序就是 `pub, cors, db, jasypt, dev`），所以 dev / prod 能覆盖公共值。
+（启动日志的激活顺序就是 `pub, cors, db, jasypt, sa, dev`），所以 dev / prod 能覆盖公共值。
 已在真实配置下实测。
 
 几个常改的：
@@ -199,7 +207,7 @@ management.endpoints.web.exposure.include   # 默认 health,info,metrics
 | 层 | 示例 | 特点 |
 |---|---|---|
 | 纯单元 | `ApiResponseTest` | 不起 Spring，毫秒级 |
-| 切片 | `SysUserControllerTest`（`@WebMvcTest`） | 只装配 Controller + 全局异常处理器，Service 用 `@MockitoBean` mock |
+| 切片 | `SysUserControllerTest`（`@WebMvcTest`） | 只装配 Controller + 全局异常处理器 + Sa-Token 拦截器，Service 用 `@MockitoBean` mock；受保护接口的用例先走真实登录换 token |
 | 集成 | `SysUserMapperTest`（`@SpringBootTest` + Testcontainers） | 一次性 PostgreSQL 容器，Flyway 用快照脚本自动初始化全库；本机没 Docker 整类自动跳过 |
 
 ```bash
@@ -289,8 +297,10 @@ mvn javadoc:javadoc -Ddoclint=all,-missing -Dmaven.javadoc.failOnWarnings=true
 
 # 起服务后
 curl localhost:8000/actuator/health          # status 应为 UP
-curl localhost:8000/api/sys/dicts            # ["gender","user-status"]
-curl "localhost:8000/api/sys/users?current=1&size=10"
+curl -X POST localhost:8000/api/sys/login -H "Content-Type: application/json" \
+     -d '{"username":"demo","password":"你的密码"}'    # data.tokenValue 即 token
+curl -H "Authorization: <token>" localhost:8000/api/sys/dicts            # ["gender","user-status"]
+curl -H "Authorization: <token>" "localhost:8000/api/sys/users?current=1&size=10"
 ```
 
 > 本机若配了 HTTP 代理，curl 打 localhost 会走代理导致连接失败，先

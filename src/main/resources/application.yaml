@@ -11,3 +11,4 @@ spring:
       - cors
       - db
       - jasypt
+      - sa

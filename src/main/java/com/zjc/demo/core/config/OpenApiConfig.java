@@ -6,6 +6,7 @@ import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.info.Contact;
 import io.swagger.v3.oas.models.info.Info;
 import io.swagger.v3.oas.models.info.License;
+import io.swagger.v3.oas.models.security.SecurityRequirement;
 import io.swagger.v3.oas.models.security.SecurityScheme;
 import io.swagger.v3.oas.models.servers.Server;
 import org.springdoc.core.models.GroupedOpenApi;
@@ -59,9 +60,16 @@ public class OpenApiConfig {
 		return new OpenAPI().servers(List.of(server))
 				.info(new Info().title("SpringVortexDemo API").description("Spring Boot 4 脚手架模板接口文档").version("0.0.1")
 						.contact(new Contact().name("jiancai.zhong")).license(new License().name("MIT")))
-				.components(new Components().addSecuritySchemes("traceId",
-						new SecurityScheme().type(SecurityScheme.Type.APIKEY).in(SecurityScheme.In.HEADER)
-								.name(TraceConstant.HEADER_NAME).description("链路追踪 ID，可留空；服务端会自动生成并写回响应头")));
+				.components(new Components()
+						.addSecuritySchemes("Authorization",
+								new SecurityScheme().type(SecurityScheme.Type.APIKEY).in(SecurityScheme.In.HEADER)
+										.name("Authorization")
+										.description("登录接口返回的 data.tokenValue 原样填入（不带 Bearer 前缀）；免鉴权端点见 SaTokenAuthConfig"))
+						.addSecuritySchemes("traceId",
+								new SecurityScheme().type(SecurityScheme.Type.APIKEY).in(SecurityScheme.In.HEADER)
+										.name(TraceConstant.HEADER_NAME).description("链路追踪 ID，可留空；服务端会自动生成并写回响应头")))
+				// Swagger UI 只对声明了 security 要求的操作回传凭证，全局声明后 Authorize 的 token 才会真正发出去
+				.addSecurityItem(new SecurityRequirement().addList("Authorization"));
 	}
 
 	/**

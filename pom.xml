@@ -43,6 +43,8 @@
         <bouncycastle.version>1.87</bouncycastle.version>
         <!-- Testcontainers：Boot 4 不再管理其版本，需显式锁定；2.x 起容器类挪到各数据库模块自己的包 -->
         <testcontainers.version>2.0.5</testcontainers.version>
+        <!-- Sa-Token：Boot 4 专用 starter，1.45.0 起官方适配 Boot 4 -->
+        <sa-token.version>1.46.0</sa-token.version>
         <!-- pgjdbc：42.7.15 修复 14 个安全公告（SQL 注入/TLS 回退/NUL 参数注入等，全部影响 ≤42.7.14），显式锁版本防止 Boot 管理值落后 -->
         <postgresql.version>42.7.15</postgresql.version>
     </properties>
@@ -117,6 +119,19 @@
         <dependency>
             <groupId>org.springframework.security</groupId>
             <artifactId>spring-security-crypto</artifactId>
+        </dependency>
+
+        <!-- Sa-Token 权限认证：Boot 4 专用 starter（WebMVC 环境），负责拦截器、上下文与配置绑定 -->
+        <dependency>
+            <groupId>cn.dev33</groupId>
+            <artifactId>sa-token-spring-boot4-starter</artifactId>
+            <version>${sa-token.version}</version>
+        </dependency>
+        <!-- JWT 格式 Token：Stateless 无状态模式，服务端不存会话、无 Redis 依赖 -->
+        <dependency>
+            <groupId>cn.dev33</groupId>
+            <artifactId>sa-token-jwt</artifactId>
+            <version>${sa-token.version}</version>
         </dependency>
 
         <!-- MyBatis-Plus，勿再引原生 mybatis-spring-boot-starter -->
