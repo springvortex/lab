@@ -42,6 +42,11 @@ public class SaTokenAuthConfig implements WebMvcConfigurer {
     private static final String PREFIX = "sa-token";
 
     /**
+     * JWT extra 里的用户名 key：登录时写入，接口日志的 username 冗余列从 token 解析，落库不用查库。
+     */
+    public static final String USERNAME_EXTRA = "username";
+
+    /**
      * 登录与开放端点白名单：这些路径不走登录校验
      */
     private static final String[] EXCLUDE_PATHS = {

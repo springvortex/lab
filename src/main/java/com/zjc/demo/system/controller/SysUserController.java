@@ -2,6 +2,7 @@ package com.zjc.demo.system.controller;
 
 import cn.dev33.satoken.stp.SaTokenInfo;
 import cn.dev33.satoken.stp.StpUtil;
+import cn.dev33.satoken.stp.parameter.SaLoginParameter;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.zjc.demo.common.constant.system.Gender;
@@ -9,6 +10,7 @@ import com.zjc.demo.common.constant.system.UserStatus;
 import com.zjc.demo.common.constant.web.ApiResponseConstant;
 import com.zjc.demo.common.web.ApiResponse;
 import com.zjc.demo.common.web.PageResult;
+import com.zjc.demo.core.config.SaTokenAuthConfig;
 import com.zjc.demo.core.exception.BusinessException;
 import com.zjc.demo.system.dto.LoginDto;
 import com.zjc.demo.system.dto.LoginVo;
@@ -255,8 +257,10 @@ public class SysUserController {
         user.setLastLoginTime(LocalDateTime.now());
         user.setLastLoginIp(ip);
         sysUserService.updateById(user);
-        // 无状态 JWT：签发即返回，服务端不落会话
-        StpUtil.login(user.getId());
+        // 无状态 JWT：签发即返回，服务端不落会话；username 写进 JWT extra，
+        // 接口日志的 username 冗余列从 token 解析，落库不用查库
+        StpUtil.login(user.getId(), new SaLoginParameter().setExtra(SaTokenAuthConfig.USERNAME_EXTRA,
+                user.getUsername()));
         SaTokenInfo tokenInfo = StpUtil.getTokenInfo();
         return ApiResponse.success(new LoginVo(tokenInfo.getTokenName(), tokenInfo.getTokenValue(), user.getId()));
     }

@@ -1,11 +1,25 @@
 package com.zjc.demo.core.exception;
 
 import cn.dev33.satoken.exception.NotLoginException;
+import cn.dev33.satoken.stp.StpUtil;
 import com.zjc.demo.common.constant.web.ApiResponseConstant;
+import com.zjc.demo.common.constant.web.TraceConstant;
 import com.zjc.demo.common.web.ApiResponse;
+import com.zjc.demo.core.aop.WebLogAspect;
+import com.zjc.demo.core.config.SaTokenAuthConfig;
+import com.zjc.demo.core.log.ApiAccessEvent;
+import com.zjc.demo.core.log.ErrorReportEvent;
 import lombok.extern.slf4j.Slf4j;
 import org.springdoc.api.OpenApiResourceNotFoundException;
+import jakarta.annotation.Resource;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.net.InetAddress;
+import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -19,12 +33,17 @@ import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.slf4j.MDC;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.context.request.async.AsyncRequestTimeoutException;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * 全局异常处理器。响应体的 {@code code} 与 HTTP 状态码保持一致，全部通过
@@ -43,6 +62,33 @@ public class GlobalExceptionHandler {
      * 多条校验错误信息的拼接分隔符。
      */
     private static final String ERROR_DELIMITER = "; ";
+
+    /**
+     * 落库的异常消息截断长度。
+     */
+    private static final int MAX_MESSAGE_LENGTH = 2048;
+
+    /**
+     * 落库的堆栈截断长度，防止极端循环堆栈撑爆 text 列。
+     */
+    private static final int MAX_STACK_LENGTH = 32768;
+
+    /**
+     * 主机名，静态解析一次（DNS 反查可能很慢），失败记 unknown。
+     */
+    private static final String HOST_NAME = resolveHostName();
+
+    /**
+     * 事件发布器：把报错与拦截器 401 的访问数据交给 SysLogRecorder 异步落库。
+     */
+    @Resource
+    private ApplicationEventPublisher eventPublisher;
+
+    /**
+     * JSON 序列化：报错日志的主机信息。
+     */
+    @Resource
+    private JsonMapper jsonMapper;
 
     /**
      * 不记日志的静态资源路径名单。浏览器和爬虫会自动请求这些文件，记 WARN 只会淹没真正的错误。
@@ -83,6 +129,11 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<ApiResponse<Void>> handleBusinessException(BusinessException e) {
         log.warn("业务异常: code={}, message={}", e.getCode(), e.getMessage());
+        // 403 越权/禁用、429 限流/锁定有安全审计价值，落 sys_error_log；400/401/404 属常规业务失败不落
+        if (e.getCode() == ApiResponseConstant.FORBIDDEN.code()
+                || e.getCode() == ApiResponseConstant.TOO_MANY_REQUESTS.code()) {
+            publishError(e, ErrorReportEvent.SOURCE_SECURITY, e.getCode(), e.getCode());
+        }
         return ApiResponse.<Void>failure(e.getCode(), e.getMessage()).toResponseEntity();
     }
 
@@ -99,6 +150,8 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(NotLoginException.class)
     public ResponseEntity<ApiResponse<Void>> handleNotLogin(NotLoginException e) {
         log.info("未登录访问: {}", e.getMessage());
+        // 401 请求没进 WebLogAspect（切面只拦 Controller），补一条精简访问日志，未登录扫描行为才可追溯
+        publishAccessForInterceptor(ApiResponseConstant.UNAUTHORIZED.code());
         return ApiResponse.<Void>failure(ApiResponseConstant.UNAUTHORIZED.code(),
                 "未登录或登录已过期，请重新登录").toResponseEntity();
     }
@@ -298,6 +351,7 @@ public class GlobalExceptionHandler {
         HttpStatus resolved = status == null ? HttpStatus.INTERNAL_SERVER_ERROR : status;
         if (resolved.is5xxServerError()) {
             log.error("框架异常(状态码 {}): {}", resolved.value(), e.getMessage(), e);
+            publishError(e, ErrorReportEvent.SOURCE_SYSTEM, e.getStatusCode().value(), resolved.value());
             return ApiResponse.<Void>failure(ApiResponseConstant.INTERNAL_ERROR).toResponseEntity();
         }
         // 4xx 属于调用方用法问题，把框架给出的具体原因透出去更有助于联调
@@ -316,7 +370,191 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Void>> handleException(Exception e) {
         log.error("未预期异常", e);
+        publishError(e, ErrorReportEvent.SOURCE_SYSTEM, ApiResponseConstant.INTERNAL_ERROR.code(),
+                ApiResponseConstant.INTERNAL_ERROR.code());
         return ApiResponse.<Void>failure(ApiResponseConstant.INTERNAL_ERROR).toResponseEntity();
+    }
+
+    /**
+     * 发布报错事件（SYSTEM / SECURITY），由 SysLogRecorder 异步落库 sys_error_log。
+     * 模块、操作描述、出入参快照从请求属性读取（WebLogAspect 已写入），拿不到时为 null。
+     *
+     * @param e          原始异常
+     * @param source     报错来源：SOURCE_SYSTEM / SOURCE_SECURITY
+     * @param errorCode  错误码：业务 code 或 500
+     * @param httpStatus HTTP 状态码
+     */
+    private void publishError(Throwable e, String source, Integer errorCode, int httpStatus) {
+        HttpServletRequest request = currentRequest();
+        eventPublisher.publishEvent(new ErrorReportEvent(
+                MDC.get(TraceConstant.MDC_KEY),
+                requestAttribute(WebLogAspect.ATTR_MODULE),
+                requestAttribute(WebLogAspect.ATTR_OPERATION),
+                request != null ? request.getMethod() : null,
+                request != null ? request.getRequestURI() : null,
+                request != null ? clientIp(request) : null,
+                currentUserId(),
+                currentUsername(),
+                source,
+                e.getClass().getName(),
+                errorCode,
+                httpStatus,
+                truncate(e.getMessage(), MAX_MESSAGE_LENGTH),
+                buildStackTrace(e),
+                requestAttribute(WebLogAspect.ATTR_REQUEST_PARAMS),
+                buildServerInfo(request),
+                LocalDateTime.now()));
+    }
+
+    /**
+     * 发布拦截器路径的访问事件：401 请求没进 WebLogAspect（切面只拦 Controller），
+     * api_log 若无记录则未登录扫描行为完全不可见，这里补发一条精简访问日志。
+     *
+     * @param httpStatus HTTP 状态码（401）
+     */
+    private void publishAccessForInterceptor(int httpStatus) {
+        HttpServletRequest request = currentRequest();
+        eventPublisher.publishEvent(new ApiAccessEvent(
+                MDC.get(TraceConstant.MDC_KEY),
+                null,
+                null,
+                request != null ? request.getMethod() : null,
+                request != null ? request.getRequestURI() : null,
+                truncate(request != null ? request.getQueryString() : null, 1024),
+                null,
+                null,
+                null,
+                httpStatus,
+                httpStatus,
+                false,
+                request != null ? clientIp(request) : null,
+                request != null ? request.getHeader("User-Agent") : null,
+                null,
+                currentUserId(),
+                currentUsername(),
+                LocalDateTime.now()));
+    }
+
+    /**
+     * 当前登录用户主键，未登录或 token 解析异常返回 null。任何异常都不阻断主请求。
+     *
+     * @return 用户主键
+     */
+    private Long currentUserId() {
+        try {
+            return StpUtil.isLogin() ? StpUtil.getLoginIdAsLong() : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
+     * 当前登录用户名（登录时写入 JWT extra），未登录或解析异常返回 null。
+     *
+     * @return 用户名
+     */
+    private String currentUsername() {
+        try {
+            Object extra = StpUtil.getExtra(SaTokenAuthConfig.USERNAME_EXTRA);
+            return extra != null ? extra.toString() : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
+     * 当前请求，非 HTTP 场景（如定时任务里抛异常）返回 null。
+     *
+     * @return 当前请求
+     */
+    private HttpServletRequest currentRequest() {
+        ServletRequestAttributes attrs = (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
+        return attrs != null ? attrs.getRequest() : null;
+    }
+
+    /**
+     * 读请求属性（WebLogAspect 写入的模块 / 操作描述 / 出入参快照），无请求或无值返回 null。
+     *
+     * @param name 属性名
+     * @return 属性值字符串
+     */
+    private String requestAttribute(String name) {
+        HttpServletRequest request = currentRequest();
+        Object value = request != null ? request.getAttribute(name) : null;
+        return value != null ? value.toString() : null;
+    }
+
+    /**
+     * 取客户端 IP：走网关时优先 X-Forwarded-For 的第一个值，否则取直连地址。
+     * 与 SysUserController 的同名逻辑一致，供日志落库使用。
+     *
+     * @param request 当前请求
+     * @return 客户端 IP
+     */
+    private String clientIp(HttpServletRequest request) {
+        String forwarded = request.getHeader("X-Forwarded-For");
+        if (forwarded != null && !forwarded.isBlank()) {
+            return forwarded.split(",")[0].trim();
+        }
+        return request.getRemoteAddr();
+    }
+
+    /**
+     * 主机信息 JSON：主机名 + 本机地址 + 线程名，多实例排障定位用。
+     *
+     * @param request 当前请求
+     * @return 主机信息 JSON，序列化失败返回 null
+     */
+    private String buildServerInfo(HttpServletRequest request) {
+        Map<String, Object> info = new LinkedHashMap<>();
+        info.put("host", HOST_NAME);
+        info.put("ip", request != null ? request.getLocalAddr() : null);
+        info.put("thread", Thread.currentThread().getName());
+        try {
+            return jsonMapper.writeValueAsString(info);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
+     * 堆栈转文本，超长截断。
+     *
+     * @param e 异常
+     * @return 堆栈文本
+     */
+    private String buildStackTrace(Throwable e) {
+        StringWriter sw = new StringWriter();
+        e.printStackTrace(new PrintWriter(sw));
+        String stack = sw.toString();
+        return truncate(stack, MAX_STACK_LENGTH);
+    }
+
+    /**
+     * 通用截断，null 原样返回。
+     *
+     * @param text 原文
+     * @param max  最大长度
+     * @return 截断后的文本
+     */
+    private String truncate(String text, int max) {
+        if (text == null || text.length() <= max) {
+            return text;
+        }
+        return text.substring(0, max) + "...(truncated)";
+    }
+
+    /**
+     * 解析主机名，DNS 反查失败记 unknown。
+     *
+     * @return 主机名
+     */
+    private static String resolveHostName() {
+        try {
+            return InetAddress.getLocalHost().getHostName();
+        } catch (Exception e) {
+            return "unknown";
+        }
     }
 
     /**

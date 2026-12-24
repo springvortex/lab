@@ -89,15 +89,17 @@ com.zjc.demo
 │   ├── entity/                 BaseEntity
 │   └── web/                    ApiResponse、PageResult
 ├── core/                       基础设施，与业务无关
-│   ├── aop/                    WebLogAspect：接口出入参、耗时与敏感字段打码
+│   ├── aop/                    WebLogAspect：接口出入参、耗时、打码与接口日志采集
 │   ├── async/                  MDC 透传 + 异步耗时埋点
 │   ├── client/                 出站请求的 traceId 透传
 │   ├── config/                 各项配置
-│   ├── exception/              BusinessException + 全局处理器
+│   ├── exception/              BusinessException + 全局处理器（报错日志埋点）
 │   ├── filter/                 TraceIdFilter
-│   └── log/                    LogDesensitizeConverter：日志脱敏转换器
+│   ├── log/                    日志脱敏转换器 + 接口/报错日志事件（ApiAccessEvent、ErrorReportEvent）
+│   └── typehandler/            PgJsonbTypeHandler：jsonb 列 TypeHandler
 ├── system/                     业务模块：系统管理
 │   ├── controller/             SysUserController、DictController
+│   ├── log/                    SysLogRecorder：接口/报错日志异步落库
 │   └── dto/ entity/ mapper/ service/
 └── jasypt/                     业务模块：配置项加解密
 ```
@@ -145,6 +147,12 @@ com.zjc.demo
 已登录：请求带 `Authorization: <token>` 头，token 从登录接口的 `data.tokenValue` 拿。服务端不存
 会话：不能踢人下线、不能续期，登出由前端丢弃 token 完成；`timeout` 即 JWT 有效期（默认 7 天）。
 未登录访问统一返回 401；登录失败锁定按登录名与 IP 双维度计数，发生在签发之前，与无状态无关。
+
+**接口与报错日志自动落库。** `WebLogAspect` 把每次请求的出入参（脱敏 + 8KB 截断）异步写入
+`sys_api_log`；`GlobalExceptionHandler` 命中规则时异步写入 `sys_error_log`：5xx 全记（SYSTEM）、
+403/429 记（SECURITY），400/401/404 不记。两表靠 `trace_id` 关联；队列打满即丢弃并节流告警，
+日志任何故障不外溢到请求链路。登录时 username 写进 JWT extra，日志的 username 冗余列从 token
+解析，落库不用查库。
 
 **实体继承 `BaseEntity`。** 主键（雪花 ID）、逻辑删除、审计字段都在基类，时间字段由
 `MybatisPlusMetaObjectHandler` 自动填充，业务代码不用手写 `setCreateTime`。
@@ -220,6 +228,7 @@ mvn test    # 全部测试不依赖外部库
 - mock 用 Spring 自带的 `@MockitoBean`——Boot 4 移除了 `@MockBean`
 - `@WebMvcTest` 在 `spring-boot-webmvc-test` 模块里，starter-test 不带，pom 已显式引入
 - 集成用例用 Testcontainers（`@ServiceConnection` 自动装配数据源），CI 全量跑测试
+- 日志落库链路有集成用例（`SysLogMapperTest`）：jsonb 读写 roundtrip + 401/403 触发落库
 
 ## 9. 踩过的坑
 
@@ -264,6 +273,11 @@ mvn javadoc:javadoc -Ddoclint=all,-missing -Dmaven.javadoc.failOnWarnings=true
 **9. 上传超限的 413 客户端可能收不到。** 超限后 Tomcat 还要不要把请求体读完由
 `server.tomcat.max-swallow-size` 决定：读不完就掐连接，前端只能看到网络错误而不是 413。
 pub 里把它配成比上传上限略大，就是为了让响应能送出去；不想读设 `-1`。
+
+**10. jsonb 列不能直接 setString。** pgjdbc 默认把字符串参数按 varchar 发送，直接插 jsonb 列报
+`column is of type jsonb but expression is of type character varying`。解法是自定义
+`PgJsonbTypeHandler`：`setObject(i, value, Types.OTHER)` 让该参数以「类型未指定」发送，由服务端
+按目标列转译。不要改全局 `stringtype=unspecified`——会影响所有字符串参数，掩盖其他列的类型错误。
 
 ## 10. 容器化
 
