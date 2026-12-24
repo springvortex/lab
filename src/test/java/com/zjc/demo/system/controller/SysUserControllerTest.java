@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.zjc.demo.system.entity.SysUser;
+import com.zjc.demo.system.service.LoginAttemptService;
 import com.zjc.demo.system.service.SysUserService;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
@@ -17,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.http.MediaType;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -36,6 +38,14 @@ class SysUserControllerTest {
     /** Boot 4 移除了 @MockBean，用 Spring 自带的 @MockitoBean 替代 */
     @MockitoBean
     private SysUserService sysUserService;
+
+    /** 密码加密器在独立 Config 里，切片测试不装配，mock 掉 */
+    @MockitoBean
+    private PasswordEncoder passwordEncoder;
+
+    /** 失败锁定服务按登录名记在内存里，切片测试不装配，mock 掉 */
+    @MockitoBean
+    private LoginAttemptService loginAttemptService;
 
     @Test
     @DisplayName("详情：200 且不回传密码")

@@ -110,6 +110,7 @@ com.zjc.demo
 | PUT | `/api/sys/users/{id}` | 修改，`password` 留空表示不改密码 |
 | PUT | `/api/sys/users/{id}/status` | 改状态 |
 | DELETE | `/api/sys/users/{id}` | 删除（逻辑删除） |
+| POST | `/api/sys/login` | 登录，连续失败 5 次临时锁定 15 分钟 |
 | GET | `/api/sys/dicts` | 列出全部字典类型 |
 | GET | `/api/sys/dicts/{type}` | 查字典项，如 `user-status` |
 | GET | `/api/jasypt/encrypt` | 生成密文 |

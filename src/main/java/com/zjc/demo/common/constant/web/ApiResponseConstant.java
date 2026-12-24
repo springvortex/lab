@@ -21,6 +21,7 @@ public enum ApiResponseConstant implements ErrorCodeConstant {
     UNSUPPORTED_MEDIA_TYPE(415, "不支持的请求体类型"),
     PAYLOAD_TOO_LARGE(413, "请求体过大"),
     REQUEST_TIMEOUT(408, "请求处理超时"),
+    TOO_MANY_REQUESTS(429, "请求过于频繁"),
     UNAUTHORIZED(401, "未认证"),
     FORBIDDEN(403, "无权限"),
     INTERNAL_ERROR(500, "服务内部错误"),

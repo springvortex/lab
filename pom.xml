@@ -33,13 +33,14 @@
         <maven.compiler.target>25</maven.compiler.target>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
-        <!-- 以下三个不在 Boot 依赖管理内，必须显式锁版本 -->
         <!-- springdoc：2.x 对应 Boot 3，3.x 对应 Boot 4 -->
         <springdoc.version>3.1.1</springdoc.version>
         <!-- MyBatis-Plus：starter 必须用 boot4 后缀 -->
         <mybatis-plus.version>3.5.17</mybatis-plus.version>
         <!-- jasypt：4.x 起支持 Boot 4 -->
         <jasypt.version>4.0.4</jasypt.version>
+        <!-- Bouncy Castle：国密 SM2/SM3/SM4 的实现 -->
+        <bouncycastle.version>1.86</bouncycastle.version>
     </properties>
 
     <dependencies>
@@ -99,6 +100,19 @@
             <groupId>com.github.ulisesbocchio</groupId>
             <artifactId>jasypt-spring-boot-starter</artifactId>
             <version>${jasypt.version}</version>
+        </dependency>
+
+        <!-- 国密算法 SM2/SM3/SM4，Bouncy Castle 提供实现 -->
+        <dependency>
+            <groupId>org.bouncycastle</groupId>
+            <artifactId>bcprov-jdk18on</artifactId>
+            <version>${bouncycastle.version}</version>
+        </dependency>
+
+        <!-- 密码哈希 BCrypt，纯工具包，不含安全过滤器链、不给接口加鉴权 -->
+        <dependency>
+            <groupId>org.springframework.security</groupId>
+            <artifactId>spring-security-crypto</artifactId>
         </dependency>
 
         <!-- MyBatis-Plus，勿再引原生 mybatis-spring-boot-starter -->

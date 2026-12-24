@@ -7,17 +7,22 @@ import com.zjc.demo.common.constant.web.ApiResponseConstant;
 import com.zjc.demo.common.web.ApiResponse;
 import com.zjc.demo.common.web.PageResult;
 import com.zjc.demo.core.exception.BusinessException;
+import com.zjc.demo.system.dto.LoginDto;
 import com.zjc.demo.system.dto.SysUserDto;
 import com.zjc.demo.system.entity.SysUser;
+import com.zjc.demo.system.service.LoginAttemptService;
 import com.zjc.demo.system.service.SysUserService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.extern.slf4j.Slf4j;
 import jakarta.annotation.Resource;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
+import java.time.LocalDateTime;
 import org.springframework.beans.BeanUtils;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -42,11 +47,22 @@ import org.springframework.web.bind.annotation.RestController;
 @Tag(name = "系统用户", description = "sys_user 单表 CRUD 与分页")
 public class SysUserController {
 
+    /**
+     * 用户不存在时用于抹平时序差异的假 BCrypt 密文，不对应任何真实密码。
+     */
+    private static final String DUMMY_PASSWORD_HASH = "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy";
+
     @Resource
     private SysUserService sysUserService;
 
+    @Resource
+    private PasswordEncoder passwordEncoder;
+
+    @Resource
+    private LoginAttemptService loginAttemptService;
+
     /**
-     * 新增用户，密码必填。
+     * 新增用户，密码必填，BCrypt 密文落库。
      *
      * @param sysUserDto 入参
      * @return 新记录主键
@@ -62,6 +78,7 @@ public class SysUserController {
         SysUser user = new SysUser();
         // 入参不含 id / deleted / 审计字段，这里拷不到服务端掌管的值
         BeanUtils.copyProperties(sysUserDto, user);
+        user.setPassword(passwordEncoder.encode(sysUserDto.getPassword()));
         if (user.getStatus() == null) {
             user.setStatus(UserStatus.ENABLED.getValue());
         }
@@ -110,7 +127,7 @@ public class SysUserController {
     }
 
     /**
-     * 修改用户。{@code password} 留空表示不改密码。
+     * 修改用户。{@code password} 留空表示不改密码，非空时经 BCrypt 加密后落库。
      *
      * <p>
      * 本接口没有并发保护：表没有乐观锁字段，同时改同一行是后写覆盖先写。
@@ -130,6 +147,8 @@ public class SysUserController {
         BeanUtils.copyProperties(sysUserDto, existing);
         if (!StringUtils.hasText(sysUserDto.getPassword())) {
             existing.setPassword(originalPassword);
+        } else {
+            existing.setPassword(passwordEncoder.encode(sysUserDto.getPassword()));
         }
 
         try {
@@ -180,6 +199,62 @@ public class SysUserController {
     public ApiResponse<Boolean> delete(@PathVariable Long id) {
         requireUser(id);
         return ApiResponse.success(sysUserService.removeById(id));
+    }
+
+    /**
+     * 登录：校验密码并刷新最近登录信息，成功后清零失败计数。
+     *
+     * <p>
+     * 失败锁定按登录名在内存里计数（见 {@link LoginAttemptService}），连续失败 5 次锁 15 分钟，
+     * 与 {@code UserStatus.LOCKED} 的手工锁号互不影响。用户不存在与密码错误返回同一提示防枚举，
+     * 用户不存在时对假密文跑一次 {@code matches} 抹平时序差异。当前仅返回用户主键，
+     * 接 JWT / session 在此处签发登录态。
+     *
+     * @param loginDto 登录入参
+     * @param request  请求，取客户端 IP 刷 last_login_ip
+     * @return 用户主键；接登录态后应替换为 token
+     * @throws BusinessException 锁定期内抛 429；账号密码不符抛 401；状态非启用抛 403
+     */
+    @PostMapping("/api/sys/login")
+    @Operation(summary = "登录")
+    public ApiResponse<Long> login(@RequestBody @Valid LoginDto loginDto, HttpServletRequest request) {
+        String username = loginDto.getUsername();
+        if (loginAttemptService.isLocked(username)) {
+            throw new BusinessException(ApiResponseConstant.TOO_MANY_REQUESTS.code(),
+                    "失败次数过多，账号已临时锁定，请稍后再试");
+        }
+
+        // lambdaQuery 自动拼 deleted = 0，已逻辑删除的账号登不进来
+        SysUser user = sysUserService.lambdaQuery().eq(SysUser::getUsername, username).one();
+        if (user == null) {
+            passwordEncoder.matches(loginDto.getPassword(), DUMMY_PASSWORD_HASH);
+            loginAttemptService.recordFailure(username);
+            throw new BusinessException(ApiResponseConstant.UNAUTHORIZED.code(), "用户名或密码错误");
+        }
+        if (!passwordEncoder.matches(loginDto.getPassword(), user.getPassword())) {
+            loginAttemptService.recordFailure(username);
+            throw new BusinessException(ApiResponseConstant.UNAUTHORIZED.code(), "用户名或密码错误");
+        }
+        if (user.getStatus() != UserStatus.ENABLED.getValue()) {
+            throw new BusinessException(ApiResponseConstant.FORBIDDEN.code(), "账号已被禁用或锁定");
+        }
+
+        loginAttemptService.clear(username);
+        user.setLastLoginTime(LocalDateTime.now());
+        user.setLastLoginIp(clientIp(request));
+        sysUserService.updateById(user);
+        return ApiResponse.success(user.getId());
+    }
+
+    /**
+     * 取客户端 IP：走网关时优先 X-Forwarded-For 的第一个值，否则取直连地址。
+     *
+     * @param request 当前请求
+     * @return 客户端 IP
+     */
+    private String clientIp(HttpServletRequest request) {
+        String forwarded = request.getHeader("X-Forwarded-For");
+        return StringUtils.hasText(forwarded) ? forwarded.split(",")[0].trim() : request.getRemoteAddr();
     }
 
     /**
