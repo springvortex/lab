@@ -7,7 +7,7 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>4.1.1</version>
+        <version>4.2.1</version>
         <relativePath/>
     </parent>
 
@@ -34,15 +34,17 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
         <!-- springdoc：2.x 对应 Boot 3，3.x 对应 Boot 4 -->
-        <springdoc.version>3.1.1</springdoc.version>
-        <!-- MyBatis-Plus：starter 必须用 boot4 后缀 -->
-        <mybatis-plus.version>3.5.17</mybatis-plus.version>
-        <!-- jasypt：4.x 起支持 Boot 4 -->
-        <jasypt.version>4.0.4</jasypt.version>
-        <!-- Bouncy Castle：国密 SM2/SM3/SM4 的实现 -->
-        <bouncycastle.version>1.86</bouncycastle.version>
+        <springdoc.version>3.3.1</springdoc.version>
+        <!-- MyBatis-Plus：starter 必须用 boot4 后缀；3.5.18 起修复全表更新绕过与租户/权限条件越权 -->
+        <mybatis-plus.version>3.5.19</mybatis-plus.version>
+        <!-- jasypt：6.x 面向 Boot 4；6.0.0 起修复 CVE-2026-9370（PBE 可预测盐），仓库无存量密文、无迁移负担 -->
+        <jasypt.version>6.1.1</jasypt.version>
+        <!-- Bouncy Castle：国密 SM2/SM3/SM4 的实现；1.87 为安全修复版本（12 个 CVE） -->
+        <bouncycastle.version>1.87</bouncycastle.version>
         <!-- Testcontainers：Boot 4 不再管理其版本，需显式锁定；2.x 起容器类挪到各数据库模块自己的包 -->
         <testcontainers.version>2.0.5</testcontainers.version>
+        <!-- pgjdbc：42.7.15 修复 14 个安全公告（SQL 注入/TLS 回退/NUL 参数注入等，全部影响 ≤42.7.14），显式锁版本防止 Boot 管理值落后 -->
+        <postgresql.version>42.7.15</postgresql.version>
     </properties>
 
     <dependencies>
