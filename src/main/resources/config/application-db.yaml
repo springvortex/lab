@@ -1,8 +1,8 @@
 spring:
   datasource:
-    url: ${DB_URL:jdbc:postgresql://localhost:5432/wechat?currentSchema=public&ApplicationName=SpringVortexDemo&reWriteBatchedInserts=true}
+    url: ${DB_URL:jdbc:postgresql://129.204.226.206:5432/wechat?currentSchema=public&ApplicationName=SpringVortexDemo&reWriteBatchedInserts=true}
     username: ${DB_USERNAME:wechat}
-    password: ${DB_PASSWORD:123456}
+    password: ${DB_PASSWORD:a4eDBpkEMMDfRBiL}
     driver-class-name: org.postgresql.Driver
     hikari:
       pool-name: VortexHikari
@@ -14,14 +14,18 @@ spring:
       minimum-idle: 5
       maximum-pool-size: 20
 
-  # 迁移脚本：db/ddl 放结构变更，db/dml 放初始化数据
+  # 迁移脚本：全量初始化快照在 db/ 目录（V<日期>.<序号>，版本号全局唯一）
   flyway:
     # 非空库首次接入 Flyway 时把现状记为基线，不重跑历史脚本；空库会照常执行全部迁移
     baseline-on-migrate: true
-    # 当前库里 sys_user 已存在，基线记为 20261010.1，跳过建表脚本只跑之后的迁移
     # 必须加引号：不加会被 YAML 当成小数，Flyway 收到 2.02610101E7 直接报错
     baseline-version: "20261010.1"
-    locations: classpath:db/ddl,classpath:db/dml
+    # 脚本只放一个目录，不再区分 ddl / dml
+    locations: classpath:db
+    # 不配 schemas / default-schema：Flyway 默认取连接串 currentSchema 对应的模式（本库即 public），
+    # 换模式只改 DB_URL 里的 currentSchema，脚本零改动；目标模式需已存在（public 天然存在）
+    # 老的 V20261010.x 脚本已被全量快照取代并删除，库里历史记录还在，跳过缺失校验
+    ignore-migration-patterns: "*:missing"
 
 mybatis-plus:
   mapper-locations: classpath*:/mapper/**/*.xml

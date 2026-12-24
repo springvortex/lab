@@ -50,15 +50,18 @@ export DB_USERNAME=postgres DB_PASSWORD=123456
 
 ```
 src/main/resources/db/
-├── ddl/   V20261010.1__create_sys_user.sql     结构变更
-└── dml/   V20261010.2__init_dict_data.sql      初始化数据（需要时再建）
+├── V20261224.1__init_full_schema.sql   全量初始化快照（结构）
+└── V20261224.2__init_full_data.sql     全量初始化快照（数据）
 ```
 
-版本号 = **日期 + 当日序号**。两个目录**共用一条版本序列**——Flyway 的版本号是全局唯一的，
-`ddl/` 和 `dml/` 各写一个 `V1` 会直接报 `Found more than one migration with version 1`。
-两个目录已在 `application-db.yaml` 的 `spring.flyway.locations` 里登记。
+版本号 = **日期 + 当日序号**，全局唯一，顺延递增。**不要改已执行过的脚本**（Flyway 会校验
+checksum，改了启动直接失败），要调整就新增一个。
 
-**不要改已执行过的脚本**（Flyway 会校验 checksum，改了启动直接失败），要调整就新增一个。
+**换环境 / 新库初始化**：脚本里的对象名不带 schema 前缀，实际建到哪个模式取自 DB_URL 里的
+`currentSchema`（默认 `public`），改连接串即换模式，脚本零改动；目标模式需已存在
+（`public` 天然存在）。空库启动时按版本号顺序执行全部脚本，结构 + 数据一步到位。快照脚本
+（`init_full_*`）是幂等写法（`IF NOT EXISTS` / `ON CONFLICT DO NOTHING`），重复执行为空操作；
+其余变更脚本仍然「报错优于静默跳过」。
 
 **第三步：启动**
 
@@ -184,7 +187,7 @@ management.endpoints.web.exposure.include   # 默认 health,info,metrics
 4. `order/service/OrderService.java` + `impl/` —— `extends IService` / `ServiceImpl<Mapper, Entity>`
 5. `order/controller/OrderController.java` —— 路径完整写在方法上，不在类上加 `@RequestMapping`
 6. `OpenApiConfig` 加一个 `GroupedOpenApi` Bean，**并把包名加进 `defaultApi()` 的 `packagesToExclude`**
-7. 建表语句写成 `db/ddl/V<日期>.<序号>__create_order.sql`（版本号顺延，别改历史脚本）
+7. 建表语句写成 `db/V<日期>.<序号>__create_order.sql`（版本号顺延，别改历史脚本）
 
 `@MapperScan("com.zjc.demo.**.mapper")` 和 `type-aliases-package: com.zjc.demo.**.entity` 都是通配的，
 新模块不用改这两处配置。
