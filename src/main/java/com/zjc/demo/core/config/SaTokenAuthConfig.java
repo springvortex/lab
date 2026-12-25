@@ -3,7 +3,6 @@ package com.zjc.demo.core.config;
 import cn.dev33.satoken.SaManager;
 import cn.dev33.satoken.interceptor.SaInterceptor;
 import cn.dev33.satoken.jwt.StpLogicJwtForStateless;
-import cn.dev33.satoken.spring.SaTokenContextForSpringInJakartaServlet;
 import cn.dev33.satoken.stp.StpUtil;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.Resource;
@@ -23,8 +22,8 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
  * <ol>
  * <li>用 Spring Binder 把 {@code sa-token.*} 配置绑定进 {@link SaManager}；
  * <li>把全局 StpLogic 换成 {@link StpLogicJwtForStateless}，token 即无状态 JWT；
- * <li>上下文挂 RequestContextHolder 的只读实现——运行期与 starter 的过滤器方案并存不冲突，
- *     切片测试（@WebMvcTest 不装配 starter 自动配置）里也能正常工作；
+ * <li>上下文用混合实现 {@link SaTokenContextHybrid}——starter 过滤器链写入的 ThreadLocal box
+ *     与 RequestContextHolder 只读路径并存，运行期、@SpringBootTest 与 @WebMvcTest 切片三态一致；
  * <li>注册 {@link SaInterceptor}：除登录与文档端点外全部要求已登录。
  * </ol>
  *
@@ -80,7 +79,7 @@ public class SaTokenAuthConfig implements WebMvcConfigurer {
         // StpUtil 的静态门面与 SaManager 的注册表都指向同一实例，两条路都通
         StpUtil.setStpLogic(stpLogic);
         SaManager.putStpLogic(stpLogic);
-        SaManager.setSaTokenContext(new SaTokenContextForSpringInJakartaServlet());
+        SaManager.setSaTokenContext(new SaTokenContextHybrid());
     }
 
     /**

@@ -263,7 +263,8 @@ public class WebLogAspect {
 
     /**
      * 出入参快照（报错日志复现用）：query 与 body 合并为一个 JSON 对象，body 走切面统一的
-     * 脱敏序列化，整体超长截断。
+     * 脱敏序列化并解析回结构化节点——jsonb 里 body 保持对象 / 数组形态，可直接按键查询；
+     * 解析失败（非 JSON 参数）退化为原字符串，整体超长截断。
      *
      * @param request 当前请求
      * @param args    入参数组
@@ -272,7 +273,12 @@ public class WebLogAspect {
     private String buildRequestParams(HttpServletRequest request, Object[] args) {
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("query", request.getQueryString());
-        params.put("body", formatArgs(args));
+        String bodyJson = formatArgs(args);
+        try {
+            params.put("body", jsonMapper.readTree(bodyJson));
+        } catch (Exception e) {
+            params.put("body", bodyJson);
+        }
         try {
             return truncateForDb(maskSensitiveValues(jsonMapper.writeValueAsString(params)));
         } catch (Exception e) {

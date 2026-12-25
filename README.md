@@ -326,6 +326,15 @@ pub 里把它配成比上传上限略大，就是为了让响应能送出去；�
 （跨 Bean，走代理）所以没踩到；要在 Service 内部复用缓存方法时，把查询拆到另一个 Bean，
 或注入自身代理。同理 `@CacheEvict` 的方法也必须从外部调用。
 
+**12. 不要把 SaManager 的上下文换成 ReadOnly 实现。** Sa-Token 1.46 starter 的上下文过滤器链
+（ContextFilter 写 ThreadLocal box → CorsFilter 读 box）依赖 `SaManager.getSaTokenContext()`
+是 ThreadLocal 系实现；把它覆盖成 `SaTokenContextForSpringInJakartaServlet`（ReadOnly）后，
+`setContext` 变空操作、`getModelBox()` 恒为 null，**任何进过滤器链的请求都会在 CorsFilter 抛
+NPE**——生产与 @SpringBootTest 同炸，@WebMvcTest 因不装配 starter 自动配置而侥幸通过，
+本地无 Docker 跳过集成用例就完全看不见。正确姿势是 `SaTokenContextHybrid`：写路径委托
+ThreadLocal（配套过滤器链），ThreadLocal 无值时 getModelBox 就地构造只读 box（配套切片与
+非 HTTP 场景）。教训：切片测试全绿 ≠ 全链路无恙，集成用例必须真跑一次。
+
 ## 10. 容器化
 
 **一键起全环境（推荐）**：`cp .env.example .env` 改掉 `JWT_SECRET_KEY` 与

@@ -141,7 +141,7 @@ class SysLogMapperTest {
         log.setHttpStatus(429);
         log.setErrorMessage("失败次数过多，账号已临时锁定");
         log.setStackTrace("com.zjc.demo.core.exception.BusinessException: 429\n\tat it.mock");
-        log.setRequestParams("{\"query\":null,\"body\":\"[{\\\"username\\\":\\\"x\\\"}]\"}");
+        log.setRequestParams("{\"query\":null,\"body\":[{\"username\":\"x\"}]}");
         log.setServerInfo("{\"host\":\"it-host\",\"thread\":\"http-nio\"}");
         log.setErrorTime(LocalDateTime.now());
 
@@ -150,6 +150,7 @@ class SysLogMapperTest {
         SysErrorLog loaded = errorLogMapper.selectById(log.getId());
         assertThat(loaded).isNotNull();
         assertThat(loaded.getErrorSource()).isEqualTo("SECURITY");
+        // 切面落库的 body 是结构化节点（见 WebLogAspect.buildRequestParams），jsonb 归一化后可按键查询
         assertThat(loaded.getRequestParams()).contains("username").contains("\"x\"");
         assertThat(loaded.getServerInfo()).contains("it-host");
         assertThat(loaded.getCreateTime()).isNotNull();
