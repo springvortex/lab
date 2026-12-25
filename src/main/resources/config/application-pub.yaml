@@ -49,3 +49,9 @@ management:
 app:
   file:
     upload-dir: ${APP_FILE_UPLOAD_DIR:./data/uploads}
+
+# 启动降噪：jasypt-spring-boot 在启动期与事件刷新期会刷约 50 行样板 INFO
+# （Converting PropertySource / CachingResolver refreshed），零诊断价值，压到 WARN
+logging:
+  level:
+    com.ulisesbocchio.jasyptspringboot: warn
