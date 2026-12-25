@@ -1,0 +1,17 @@
+# Redis：Sa-Token 会话存储与业务缓存共用 spring.data.redis 连接，
+# sa-token 的 key 自带 satoken: 前缀天然隔离；业务缓存接 Redis 时建议用独立 key 前缀或 db 分区。
+# profile：本地起服务记得把 redis 加进 profiles（IDEA 运行配置的 Active profiles）。
+spring:
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      # 默认 ACL 用户 default，无需 username
+      password: ${REDIS_PASSWORD:redis@2026}
+      database: 0
+      timeout: 10s
+      lettuce:
+        pool:
+          max-active: 16
+          max-idle: 8
+          min-idle: 0

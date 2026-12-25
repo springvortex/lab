@@ -18,7 +18,7 @@ git clone -b release/v1.0.0 git@github.com:springvortex/lab.git
 | PostgreSQL | 17.6 | 驱动 42.7.15（显式锁版本，旧版有安全公告） |
 | Flyway | 12.4.0 | 数据库迁移，**要引三个坐标**：`spring-boot-flyway`（Boot 4 把 Flyway 自动配置拆成了独立模块，缺了它启动时完全不跑迁移、零报错）、`flyway-core`、`flyway-database-postgresql`（Flyway 10 起各库支持被拆出，缺了报 `no database found for jdbc url`） |
 | MyBatis-Plus | 3.5.19 | 另有 `mybatis-plus-jsqlparser`——分页插件自 3.5.9 起被拆出，不引会编译不过 |
-| Sa-Token | 1.46.0 | 鉴权 + 无状态 JWT：`sa-token-spring-boot4-starter` + `sa-token-jwt`，装配与拦截器见 `SaTokenAuthConfig` |
+| Sa-Token | 1.46.0 | 鉴权 + JWT（Mixin 模式，会话存 Redis）：`sa-token-spring-boot4-starter` + `sa-token-jwt` + `sa-token-redis-template`，装配见 `SaTokenAuthConfig` / `SaTokenDaoConfig` |
 | Caffeine | — | 本地缓存（Boot 管理版本）：`@EnableCaching` + CaffeineCacheManager，见 `CacheConfig`；鉴权热路径的角色码查询已接入 |
 | FastExcel | 1.2.0 | Excel 导入导出（EasyExcel 停更后的官方继任，API 兼容），示例见用户导入导出接口 |
 | springdoc | 3.3.1 | Swagger UI，**大版本要跟 Boot 对齐**（2.x 对应 Boot 3，3.x 对应 Boot 4） |
@@ -41,11 +41,12 @@ export JAVA_HOME=/path/to/jdk-25
 最快的路子：`cp .env.example .env` 改掉两个密钥，然后 `docker compose up -d --build`，
 PG 17 + 应用一键起（见第 10 节容器化），Flyway 自动建表。
 
-不想用 Docker 就指向已有库。默认配置指向远程库（见 `application-db.yaml`）。本地开发想换库用环境变量，不用改文件：
+不想用 Docker 就指向已有库。默认配置指向本地库（见 `application-db.yaml`，需先建好
+`pgsql-dev` 用户与同名数据库；空库由 Flyway 全量初始化）。本地开发想换库用环境变量，不用改文件：
 
 ```bash
-export DB_URL="jdbc:postgresql://localhost:5432/wechat?currentSchema=public"
-export DB_USERNAME=postgres DB_PASSWORD=123456
+export DB_URL="jdbc:postgresql://localhost:5432/pgsql-dev?currentSchema=public"
+export DB_USERNAME=pgsql-dev DB_PASSWORD=pgsql@2026
 ```
 
 **建表不用手动做** —— 迁移脚本在 `resources/db`，应用启动时 Flyway 自动执行。
@@ -59,7 +60,8 @@ src/main/resources/db/
 ├── V20261224.1__init_full_schema.sql   全量初始化快照（结构）
 ├── V20261224.2__init_full_data.sql     全量初始化快照（数据）
 ├── V20261224.3__create_sys_log_tables.sql  接口/报错日志两表
-└── V20261224.4__create_rbac_tables.sql     角色与用户角色绑定
+├── V20261224.4__create_rbac_tables.sql     角色与用户角色绑定
+└── V20261226.1__add_default_admin.sql      内置默认管理员
 ```
 
 版本号 = **日期 + 当日序号**，全局唯一，顺延递增。**不要改已执行过的脚本**（Flyway 会校验
@@ -84,6 +86,14 @@ mvn spring-boot:run
 
 Swagger 打开默认停在「系统 API」分组。调业务接口先点右上角 **Authorize**，把登录返回的
 `data.tokenValue` 原样粘进 Authorization（不带 Bearer 前缀），之后的请求会自动带上。
+
+**默认账号**：内置管理员 `admin` / `admin@2026`（Flyway 迁移 `V20261226.1` 自动创建，
+已绑定内置 `admin` 角色 = 全部权限点）。种子里的 `zjc` 是作者个人账号，密码不公开，
+fork 者忽略即可。
+
+**首次登录后先改密**：`PUT /api/sys/users/{id}` 传非空 `password` 即改（留空表示不动）。
+`admin@2026` 是公开的出厂密码，**任何对外部署都必须先改掉它**，或直接删除该账号
+（`DELETE /api/sys/users/{id}`，仍需保留作者账号场景另说）。
 
 ## 3. 项目结构
 
@@ -122,10 +132,11 @@ com.zjc.demo
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| POST | `/api/sys/login` | 登录，返回无状态 JWT；连续失败 5 次临时锁定 15 分钟 |
+| POST | `/api/sys/login` | 登录，返回 JWT（Mixin 模式，会话存 Redis）；连续失败 5 次临时锁定 15 分钟 |
 | GET | `/api/sys/me` | 当前用户信息（角色码 + 权限点合集，前端按钮级显隐用） |
-| POST | `/api/sys/logout` | 登出（无状态模式由前端丢弃 token） |
-| POST | `/api/sys/renew` | token 换发：校验旧 token 后签发全新 JWT，前端过期前滑动调用 |
+| POST | `/api/sys/logout` | 登出：删除当前 token 的 Redis 会话，token 立即失效 |
+| POST | `/api/sys/renew` | token 换发：注销当前会话后重签全新 JWT，旧 token 立即失效 |
+| POST | `/api/sys/users/{id}/kick` | 踢人下线（`sys:user:kick`）：强制该账号全部登录端失效 |
 | POST | `/api/sys/users` | 新增用户（权限点 `sys:user:create`） |
 | GET | `/api/sys/users/{id}` | 用户详情（`sys:user:query`） |
 | GET | `/api/sys/users` | 分页查询（`sys:user:query`；keyword / status / deptId） |
@@ -166,12 +177,14 @@ com.zjc.demo
 回填响应体 → 出站请求自动带上 → 异步线程由 `TaskDecorator` 透传。
 排查时一条命令捞完整链路：`grep '<traceId>' logs/*/*.log`。
 
-**鉴权走 Sa-Token 的无状态 JWT。** 除登录与文档端点（白名单见 `SaTokenAuthConfig`）外，接口都要求
-已登录：请求带 `Authorization: <token>` 头，token 从登录接口的 `data.tokenValue` 拿。服务端不存
-会话：不能踢人下线、不能服务端续期，登出由前端丢弃 token 完成（`/api/sys/logout` 只保语义完整）；
-要保登录态就在过期前调 `/api/sys/renew` 换发新 token（旧 token 在剩余有效期内依然可用，
-属无状态模式的固有边界）。`timeout` 即 JWT 有效期（默认 7 天）。
-未登录访问统一返回 401；登录失败锁定按登录名与 IP 双维度计数，发生在签发之前，与无状态无关。
+**鉴权走 Sa-Token 的 JWT（Mixin 模式）。** 除登录与文档端点（白名单见 `SaTokenAuthConfig`）外，接口都要求
+已登录：请求带 `Authorization: <token>` 头，token 从登录接口的 `data.tokenValue` 拿。token 仍是
+JWT（携带身份），但会话与 token 状态存 Redis（`application-redis.yaml` 的 `spring.data.redis` 连接，
+key 自带 `satoken:` 前缀与业务缓存天然隔离）：
+可踢人下线（`kick` 接口）、登出即删会话、`/api/sys/renew` 换发后旧 token 立即作废。本地起服务
+记得把 `redis` 加进激活 profiles（IDEA 运行配置），否则登录会话落在内存实现里，重启即丢。
+`timeout` 同时约束 Redis 会话与 JWT 有效期（默认 7 天）。
+未登录访问统一返回 401；登录失败锁定按登录名与 IP 双维度计数（内存），发生在签发之前。
 
 **RBAC 是「角色表 + 权限点注解」的最小实现，权限点不入库。** 接口需要权限时挂
 `@RequiresPermission("sys:user:create")`，`PermissionInterceptor`（注册 order 200，晚于登录校验）
@@ -259,6 +272,12 @@ management.endpoints.web.exposure.include   # 默认 health,info,metrics
 | 纯单元 | `ApiResponseTest` | 不起 Spring，毫秒级 |
 | 切片 | `SysUserControllerTest`（`@WebMvcTest`） | 只装配 Controller + 全局异常处理器 + Sa-Token 拦截器，Service 用 `@MockitoBean` mock；受保护接口的用例先走真实登录换 token |
 | 集成 | `SysUserMapperTest`（`@SpringBootTest` + Testcontainers） | 一次性 PostgreSQL 容器，Flyway 用快照脚本自动初始化全库；本机没 Docker 整类自动跳过 |
+
+**测试上下文强制内存会话**：`src/test/resources/application.yaml` 里 `sa-token.dao-mode: memory`
+（本文件遮蔽主 application.yaml，profiles 也在此显式激活）。原因：Sa-Token 的 auto 系列 dao
+在 `init(factory)` 时会把自身静态绑定到 SaManager 且绑定不随上下文关闭解开——测试上下文若
+创建 Redis dao，关闭后的停止态连接工厂会毒化后续所有测试的登录链路（表现是 `LettuceConnectionFactory
+has been STOPPED`）。Redis 会话链路留给生产配置与启动冒烟验证。
 
 ```bash
 mvn test    # 全部测试不依赖外部库

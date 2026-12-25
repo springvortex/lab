@@ -3,6 +3,22 @@
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### 新增
+
+- **Redis 接入**：`sa-token-alone-redis-by-spring-boot4`（权限数据独立连接）+
+  `spring-boot-starter-data-redis`（业务缓存预留位，db 1 分区）；
+  `application-redis.yaml` + `redis` profile；compose 增加 redis 服务并纳入 app 依赖
+- **踢人下线**：`POST /api/sys/users/{id}/kick`（`sys:user:kick`），强制该账号全部登录端失效，
+  幂等语义（不在线返回成功提示）
+
+### 变更
+
+- **Sa-Token 切 Mixin 模式**（原 Stateless）：token 仍是 JWT，会话迁入 Redis——登出即删会话、
+  `/api/sys/renew` 换发后旧 token 立即作废、支持按账号踢下线；`is-share=false` 每端独立 token
+- **数据库默认指向本地**：`application-db.yaml` 改为 `localhost/pgsql-dev`，远端库用环境变量覆盖
+
 ## [1.0.0] - 2026-12-24
 
 脚手架首个完整版本：从零搭好 Spring Boot 4 后端骨架，fork 即可开业务。

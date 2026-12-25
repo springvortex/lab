@@ -9,6 +9,10 @@ server:
     max-swallow-size: 25MB
 
 spring:
+  # Sa-Token dao 的官方自动注册必须排除：它以无参构造注册、未执行 init(factory)，
+  # 内部模板为 null，登录写会话即 NPE；正式注册见 SaTokenDaoConfig（自动配置 imports）
+  autoconfigure:
+    exclude: cn.dev33.satoken.dao.SaTokenDaoForRedisTemplate
   lifecycle:
     # 优雅停机的等待上限，超过则强制关闭
     timeout-per-shutdown-phase: 30s

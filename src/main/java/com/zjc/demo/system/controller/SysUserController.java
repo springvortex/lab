@@ -1,5 +1,6 @@
 package com.zjc.demo.system.controller;
 
+import cn.dev33.satoken.exception.NotLoginException;
 import cn.dev33.satoken.stp.SaTokenInfo;
 import cn.dev33.satoken.stp.StpUtil;
 import cn.dev33.satoken.stp.parameter.SaLoginParameter;
@@ -237,14 +238,37 @@ public class SysUserController {
     }
 
     /**
+     * 踢人下线：管理员强制让指定账号的全部登录端立即失效（Mixin 模式下删除 Redis 会话）。
+     *
+     * <p>
+     * 幂等语义：账号本就不在线时返回成功提示，不报错——管理员在列表页反复点击无需区分。
+     *
+     * @param id 目标用户主键
+     * @return 操作结果描述
+     * @throws BusinessException 用户不存在抛 404
+     */
+    @PostMapping("/api/sys/users/{id}/kick")
+    @RequiresPermission(RolePermission.SYS_USER_KICK)
+    @Operation(summary = "踢人下线（强制该账号全部端失效）")
+    public ApiResponse<Void> kick(@PathVariable Long id) {
+        requireUser(id);
+        try {
+            StpUtil.kickout(id);
+            return ApiResponse.successMessage("已踢下线");
+        } catch (NotLoginException e) {
+            return ApiResponse.successMessage("该账号当前无在线会话");
+        }
+    }
+
+    /**
      * 登录：校验密码、刷新最近登录信息并签发 JWT 登录态。
      *
      * <p>
      * 失败锁定按登录名与客户端 IP 两个维度在内存里计数（见 {@link LoginAttemptService}）：
      * 登录名连续失败 5 次锁 15 分钟，IP 窗口内失败过多则限流，均与 {@code UserStatus.LOCKED}
      * 的手工锁号互不影响。用户不存在与密码错误返回同一提示防枚举，用户不存在时对假密文跑一次
-     * {@code matches} 抹平时序差异。登录态用 Sa-Token 的无状态 JWT（见 SaTokenAuthConfig）：
-     * 服务端不存会话，不能踢人下线、不能续期，登出由前端丢弃 token 完成。
+     * {@code matches} 抹平时序差异。登录态为 JWT Mixin 模式（见 SaTokenAuthConfig）：token 携带
+     * 身份、会话存 Redis，管理员可按账号踢下线（kick 接口），登出 / 换发见 AuthController。
      *
      * @param loginDto 登录入参
      * @param request  请求，取客户端 IP 刷 last_login_ip 并做 IP 维度限流

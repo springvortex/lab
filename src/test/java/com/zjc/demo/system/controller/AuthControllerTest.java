@@ -92,7 +92,7 @@ class AuthControllerTest {
     }
 
     @Test
-    @DisplayName("logout：无状态模式返回成功提示")
+    @DisplayName("logout：删除 Redis 会话返回成功提示")
     void logoutSucceeds() throws Exception {
         given(sysUserService.getByUsername("bye-user")).willReturn(user("bye-user"));
         given(passwordEncoder.matches("plain", "$2a$10$cipher")).willReturn(true);
@@ -102,7 +102,7 @@ class AuthControllerTest {
         mockMvc.perform(post("/api/sys/logout").header("Authorization", token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(200))
-                .andExpect(jsonPath("$.message").value("已登出，请丢弃本地 token"));
+                .andExpect(jsonPath("$.message").value("已登出"));
     }
 
     @Test

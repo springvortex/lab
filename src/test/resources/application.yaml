@@ -1,0 +1,16 @@
+# 测试环境的装配裁剪（本文件遮蔽主 application.yaml，因此 profiles 必须在此显式激活）：
+# 1. profiles 固定为脚手架测试组合（IDEA 运行配置的 profiles 不作用于测试）。
+# 2. sa-token.dao-mode=memory：auto 系列 dao 在 init() 时会把自身静态绑定到 SaManager，
+#    且绑定不随上下文关闭解开——测试上下文若创建 Redis dao，关闭后的停止态连接工厂会
+#    毒化所有后续测试的登录链路；强制内存实现后 Sa-Token 会话行为仍由切片/单测覆盖，
+#    Redis 链路交给生产配置与启动冒烟验证。
+# 3. exclude 是尽力而为的降噪（官方 dao 类带 @Autowired，exclude 对它无法稳定生效，
+#    真正生效的是上面的 dao-mode 开关）。
+spring:
+  profiles:
+    active: pub,cors,db,jasypt,sa,dev
+  autoconfigure:
+    exclude:
+      - cn.dev33.satoken.dao.SaTokenDaoForRedisTemplate
+sa-token:
+  dao-mode: memory

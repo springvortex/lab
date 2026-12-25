@@ -34,6 +34,8 @@ public final class RolePermission {
     public static final String SYS_USER_UPDATE = "sys:user:update";
     /** 用户删除 */
     public static final String SYS_USER_DELETE = "sys:user:delete";
+    /** 用户踢下线（强制该账号全部登录端失效） */
+    public static final String SYS_USER_KICK = "sys:user:kick";
     /** 用户 Excel 导出 */
     public static final String SYS_USER_EXPORT = "sys:user:export";
     /** 用户 Excel 导入 */

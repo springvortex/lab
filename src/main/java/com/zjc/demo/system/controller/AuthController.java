@@ -68,32 +68,32 @@ public class AuthController {
     }
 
     /**
-     * 登出：无状态模式下服务端没有会话可删，旧 token 在剩余有效期内仍可用，
-     * 真正作废需前端丢弃 token（或 fork 切到 Redis 会话模式）。
+     * 登出：Mixin 模式下服务端删除当前 token 的 Redis 会话，token 立即失效。
      *
      * @return 固定成功提示
      */
     @PostMapping("/api/sys/logout")
     @Operation(summary = "登出")
     public ApiResponse<Void> logout() {
-        // 无状态 JWT：logout 无服务端可回收的会话，调用它保持接口语义完整，见类注释
         StpUtil.logout();
-        return ApiResponse.successMessage("已登出，请丢弃本地 token");
+        return ApiResponse.successMessage("已登出");
     }
 
     /**
-     * token 换发（无状态续期）：校验当前 token 有效后签发全新 JWT，有效期重新起算。
+     * token 换发：先注销当前会话再签发全新 JWT，旧 token 立即失效，有效期重新起算。
      *
      * <p>
-     * username 从旧 token extra 原样搬进新 token，接口日志的 username 冗余列不受影响。
+     * username 从当前登录态原样搬进新 token，接口日志的 username 冗余列不受影响。
      *
      * @return 新登录态：token 请求头名与全新 token 值
      */
     @PostMapping("/api/sys/renew")
-    @Operation(summary = "token 换发（无状态续期）")
+    @Operation(summary = "token 换发（旧 token 作废重签）")
     public ApiResponse<LoginVo> renew() {
         Long userId = CurrentUser.id();
         String username = CurrentUser.username();
+        // 先删当前会话再重登：is-share=false 下旧 token 立即失效，换发即真正的续期
+        StpUtil.logout();
         StpUtil.login(userId, new SaLoginParameter().setExtra(SaTokenAuthConfig.USERNAME_EXTRA, username));
         SaTokenInfo tokenInfo = StpUtil.getTokenInfo();
         return ApiResponse.success(new LoginVo(tokenInfo.getTokenName(), tokenInfo.getTokenValue(), userId));

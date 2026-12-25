@@ -129,14 +129,33 @@
             <artifactId>sa-token-spring-boot4-starter</artifactId>
             <version>${sa-token.version}</version>
         </dependency>
-        <!-- JWT 格式 Token：Stateless 无状态模式，服务端不存会话、无 Redis 依赖 -->
+        <!-- JWT 格式 Token：Mixin 混入模式，JWT 携带 loginId、会话存 Redis，支持踢人 / 登出 / 续期 -->
         <dependency>
             <groupId>cn.dev33</groupId>
             <artifactId>sa-token-jwt</artifactId>
             <version>${sa-token.version}</version>
         </dependency>
+        <!-- 权限数据存 Redis：sa-token-redis-template 的自动注册在 Boot 4 下不可控（imports 无注解类
+             的注册与排除行为怪癖），由 SaTokenDaoConfig 显式注册并初始化；sa-token 与业务缓存共用
+             spring.data.redis 连接，key 天然带 satoken: 前缀隔离 -->
+        <dependency>
+            <groupId>cn.dev33</groupId>
+            <artifactId>sa-token-redis-template</artifactId>
+            <version>${sa-token.version}</version>
+        </dependency>
+        <!-- Redis 客户端（Sa-Token 会话存储 + 业务缓存预留） -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-redis</artifactId>
+        </dependency>
+        <!-- lettuce 连接池 -->
+        <dependency>
+            <groupId>org.apache.commons</groupId>
+            <artifactId>commons-pool2</artifactId>
+        </dependency>
 
-        <!-- 本地缓存：Caffeine 作为 CacheManager 实现，纯本地零外部依赖；Redis 留给 fork 项目按需替换 -->
+        <!-- 本地缓存：Caffeine 作为 CacheManager 实现；Redis 已接入（见 application-redis.yaml），
+             缓存要跨实例共享时按 README 把 CacheManager 切到 Redis 实现 -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-cache</artifactId>
