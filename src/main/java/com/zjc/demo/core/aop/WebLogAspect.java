@@ -12,8 +12,10 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.lang.reflect.Method;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 import lombok.extern.slf4j.Slf4j;
@@ -26,6 +28,7 @@ import org.slf4j.MDC;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
+import org.springframework.validation.BindingResult;
 import org.springframework.web.ErrorResponseException;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
@@ -73,7 +76,8 @@ public class WebLogAspect {
      */
     private static final int MAX_LOG_LENGTH = 2000;
     /**
-     * 落库 JSON 的截断上限（8KB），防止大报文撑爆 jsonb 列与慢 SQL
+     * jsonb 落库的超长改写上限（8KB），防止大报文撑爆 jsonb 列与慢 SQL。
+     * jsonb 列不能像 varchar 那样字符串截断——截断后的 JSON 不再合法，库端直接报错
      */
     private static final int MAX_DB_LENGTH = 8192;
     /**
@@ -255,16 +259,16 @@ public class WebLogAspect {
             headers.put(name, request.getHeader(name));
         }
         try {
-            return truncateForDb(maskSensitiveValues(jsonMapper.writeValueAsString(headers)));
+            return jsonbSafe(maskSensitiveValues(jsonMapper.writeValueAsString(headers)));
         } catch (Exception e) {
             return null;
         }
     }
 
     /**
-     * 出入参快照（报错日志复现用）：query 与 body 合并为一个 JSON 对象，body 走切面统一的
-     * 脱敏序列化并解析回结构化节点——jsonb 里 body 保持对象 / 数组形态，可直接按键查询；
-     * 解析失败（非 JSON 参数）退化为原字符串，整体超长截断。
+     * 出入参快照（报错日志复现用）：query 与 body 合并为一个 JSON 对象，body 经
+     * {@link #formatArgs} 产出恒为合法 JSON，直接解析回结构化节点——jsonb 里 body 保持
+     * 对象 / 数组形态，可直接按键查询；整体超长经 {@link #jsonbSafe} 改写。
      *
      * @param request 当前请求
      * @param args    入参数组
@@ -273,14 +277,13 @@ public class WebLogAspect {
     private String buildRequestParams(HttpServletRequest request, Object[] args) {
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("query", request.getQueryString());
-        String bodyJson = formatArgs(args);
         try {
-            params.put("body", jsonMapper.readTree(bodyJson));
+            params.put("body", jsonMapper.readTree(formatArgs(args)));
         } catch (Exception e) {
-            params.put("body", bodyJson);
+            params.put("body", null);
         }
         try {
-            return truncateForDb(maskSensitiveValues(jsonMapper.writeValueAsString(params)));
+            return jsonbSafe(maskSensitiveValues(jsonMapper.writeValueAsString(params)));
         } catch (Exception e) {
             return null;
         }
@@ -311,7 +314,7 @@ public class WebLogAspect {
             HttpServletResponse response = getResponse();
             httpStatus = response != null ? response.getStatus() : 200;
             bizCode = result instanceof ApiResponse<?> api ? api.getCode() : null;
-            responseBody = truncateForDb(formatObject(result));
+            responseBody = jsonbSafe(formatObject(result));
             success = httpStatus < 400 && (bizCode == null || bizCode < 400);
         }
 
@@ -323,7 +326,7 @@ public class WebLogAspect {
                 request.getRequestURI(),
                 truncate(request.getQueryString(), MAX_QUERY_LENGTH),
                 buildHeadersJson(request),
-                truncateForDb(formatArgs(joinPoint.getArgs())),
+                jsonbSafe(formatArgs(joinPoint.getArgs())),
                 responseBody,
                 httpStatus,
                 bizCode,
@@ -413,40 +416,54 @@ public class WebLogAspect {
     }
 
     /**
-     * 入参格式化为 JSON。跳过不适合序列化的对象，仅记录类型名。
+     * 入参格式化为 JSON 数组。每个参数先经 {@link #toLoggable} 转成「确定可序列化」的值
+     * （结构化节点或占位字符串），再整体序列化——产出恒为合法 JSON，jsonb 列可直接接收。
+     *
+     * <p>
+     * 历史实现用 StringBuilder 手工拼接各元素的 JSON 文本，占位符是裸类名（无引号），
+     * 混入 HttpServletRequest 之类的参数就拼出非法 JSON，落库被 PG 拒绝。
      *
      * @param args 入参数组
-     * @return JSON 字符串
+     * @return 合法的 JSON 数组文本
      */
-    private String formatArgs(Object[] args) {
+    String formatArgs(Object[] args) {
         if (args == null || args.length == 0) {
             return "[]";
         }
-        StringBuilder sb = new StringBuilder("[");
-        for (int i = 0; i < args.length; i++) {
-            if (i > 0) {
-                sb.append(", ");
-            }
-            sb.append(formatObject(args[i]));
+        List<Object> loggable = new ArrayList<>(args.length);
+        for (Object arg : args) {
+            loggable.add(toLoggable(arg));
         }
-        return sb.append("]").toString();
+        try {
+            return maskSensitiveValues(jsonMapper.writeValueAsString(loggable));
+        } catch (Exception e) {
+            return "[]";
+        }
     }
 
     /**
-     * 单个对象序列化为 JSON，不可序列化的对象退化为类型名。
+     * 单个入参转成「确定可被 Jackson 序列化」的日志值：
+     * 常规对象序列化为结构化节点（保留 jsonb 可查询形态）；HttpServletRequest / Response、
+     * MultipartFile、BindingResult 等 web 框架对象不可序列化，占位为类名字符串；
+     * 序列化仍失败的对象退化为「类名@hash」占位字符串。
+     *
+     * <p>
+     * 包可见以便单测直接验证占位与结构化行为。
      *
      * @param obj 待格式化的对象
-     * @return JSON 字符串或类型名
+     * @return 结构化节点、占位字符串或 null
      */
-    private String formatObject(Object obj) {
+    Object toLoggable(Object obj) {
         if (obj == null) {
-            return NULL_VALUE;
+            return null;
         }
-        if (obj instanceof HttpServletRequest || obj instanceof HttpServletResponse || obj instanceof MultipartFile) {
+        if (obj instanceof HttpServletRequest || obj instanceof HttpServletResponse
+                || obj instanceof MultipartFile || obj instanceof BindingResult) {
             return obj.getClass().getSimpleName();
         }
         try {
-            return maskSensitiveValues(jsonMapper.writeValueAsString(obj));
+            // 先单对象序列化再解析回节点：序列化失败的爆炸半径限定在单个参数
+            return jsonMapper.readTree(jsonMapper.writeValueAsString(obj));
         } catch (Exception e) {
             return obj.getClass().getSimpleName() + "@" + Integer.toHexString(obj.hashCode());
         }
@@ -503,12 +520,50 @@ public class WebLogAspect {
     }
 
     /**
-     * 落库截断：JSON 超过 {@link #MAX_DB_LENGTH} 时截断并加标记。
+     * 单个对象序列化为合法 JSON 值文本：null → {@code null}；HttpServletRequest / Response、
+     * MultipartFile、BindingResult 等 web 框架对象与序列化失败的对象占位为「带引号的类名
+     * 字符串」——jsonb 列接收的必须是合法 JSON，裸类名占位会让整行落库被 PG 拒绝。
      *
-     * @param json 原文
-     * @return 截断后的 JSON 文本
+     * <p>
+     * 调用方：返回值落库（response_body）与文件日志（formatResult）。
+     *
+     * @param obj 待格式化的对象
+     * @return 合法的 JSON 值文本
      */
-    private String truncateForDb(String json) {
-        return truncate(json, MAX_DB_LENGTH);
+    private String formatObject(Object obj) {
+        if (obj == null) {
+            return NULL_VALUE;
+        }
+        if (obj instanceof HttpServletRequest || obj instanceof HttpServletResponse
+                || obj instanceof MultipartFile || obj instanceof BindingResult) {
+            return "\"" + obj.getClass().getSimpleName() + "\"";
+        }
+        try {
+            return maskSensitiveValues(jsonMapper.writeValueAsString(obj));
+        } catch (Exception e) {
+            return "\"" + obj.getClass().getSimpleName() + "@" + Integer.toHexString(obj.hashCode()) + "\"";
+        }
+    }
+
+    /**
+     * jsonb 落库的安全化：合法 JSON 且长度在 {@link #MAX_DB_LENGTH} 内原样返回；超长不能像
+     * varchar 那样字符串截断（截断后的 JSON 不合法，PG 会整行拒绝），改写为合法的截断标记
+     * 对象 {@code {"truncated":true,"length":...,"preview":"..."}}，preview 是原文前 1/4。
+     *
+     * @param json 已脱敏的 JSON 文本，可为 {@code null}
+     * @return 合法且长度可控的 JSON 文本
+     */
+    String jsonbSafe(String json) {
+        if (json == null || json.length() <= MAX_DB_LENGTH) {
+            return json;
+        }
+        try {
+            return jsonMapper.writeValueAsString(Map.of(
+                    "truncated", true,
+                    "length", json.length(),
+                    "preview", json.substring(0, MAX_DB_LENGTH / 4)));
+        } catch (Exception e) {
+            return null;
+        }
     }
 }
