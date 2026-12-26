@@ -7,9 +7,13 @@
 
 ### 新增
 
-- **Redis 接入**：`sa-token-alone-redis-by-spring-boot4`（权限数据独立连接）+
-  `spring-boot-starter-data-redis`（业务缓存预留位，db 1 分区）；
-  `application-redis.yaml` + `redis` profile；compose 增加 redis 服务并纳入 app 依赖
+- **接口消息国际化**：响应文案按 `Accept-Language` 头切换——`I18nConfig`（LocaleResolver +
+  校验消息并进 Spring MessageSource）、`messages.properties`（中文兜底）与 `messages_en.properties`；
+  异常 `message` 保留中文原文供日志/落库，`messageKey` 按请求语言解析响应；未登录按
+  sa-token 异常类型细分文案（未携带 / 无效 / 过期 / 被踢下线）
+- **Redis 接入**：`sa-token-redis-template` 由 `SaTokenDaoConfig` 显式注册（有 Redis 装配走
+  Redis、无则内存兜底）+ `spring-boot-starter-data-redis`；`application-redis.yaml` +
+  `redis` profile（已进主配置默认 include，无需手动激活）；compose 增加 redis 服务并纳入 app 依赖
 - **踢人下线**：`POST /api/sys/users/{id}/kick`（`sys:user:kick`），强制该账号全部登录端失效，
   幂等语义（不在线返回成功提示）
 

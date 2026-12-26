@@ -26,14 +26,14 @@ public class LoginDto implements Serializable {
     /**
      * 登录名，必填。
      */
-    @NotBlank(message = "登录名不能为空")
-    @Size(max = 64, message = "登录名不能超过 64 个字符")
+    @NotBlank(message = "{validation.username.blank}")
+    @Size(max = 64, message = "{validation.username.size}")
     private String username;
 
     /**
      * 登录密码，明文。
      */
-    @NotBlank(message = "密码不能为空")
-    @Size(max = 128, message = "密码不能超过 128 个字符")
+    @NotBlank(message = "{validation.password.blank}")
+    @Size(max = 128, message = "{validation.password.size}")
     private String password;
 }

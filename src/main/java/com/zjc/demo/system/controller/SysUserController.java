@@ -100,7 +100,7 @@ public class SysUserController {
     @Operation(summary = "新增用户")
     public ApiResponse<Long> create(@RequestBody @Valid SysUserDto sysUserDto) {
         if (!StringUtils.hasText(sysUserDto.getPassword())) {
-            throw new BusinessException(ApiResponseConstant.PARAM_INVALID.code(), "密码不能为空");
+            throw new BusinessException(ApiResponseConstant.PARAM_INVALID.code(), "密码不能为空", "validation.password.blank");
         }
         validateDictFields(sysUserDto.getGender(), sysUserDto.getStatus());
 
@@ -116,7 +116,8 @@ public class SysUserController {
             sysUserService.save(user);
         } catch (DuplicateKeyException e) {
             log.warn("新增用户失败，登录名已存在: username={}", user.getUsername(), e);
-            throw new BusinessException(ApiResponseConstant.CONFLICT.code(), "登录名「" + user.getUsername() + "」已存在");
+            throw new BusinessException(ApiResponseConstant.CONFLICT.code(),
+                    "登录名「" + user.getUsername() + "」已存在", "error.username.exists", user.getUsername());
         }
         return ApiResponse.success(user.getId());
     }
@@ -281,33 +282,33 @@ public class SysUserController {
         String username = loginDto.getUsername();
         String ip = clientIp(request);
         if (loginAttemptService.isIpThrottled(ip)) {
-            throw new BusinessException(ApiResponseConstant.TOO_MANY_REQUESTS.code(), "请求过于频繁，请稍后再试");
+            throw new BusinessException(ApiResponseConstant.TOO_MANY_REQUESTS.code(), "请求过于频繁，请稍后再试", "error.429");
         }
         if (loginAttemptService.isLocked(username)) {
             throw new BusinessException(ApiResponseConstant.TOO_MANY_REQUESTS.code(),
-                    "失败次数过多，账号已临时锁定，请稍后再试");
+                    "失败次数过多，账号已临时锁定，请稍后再试", "error.login.locked");
         }
 
         SysUser user = sysUserService.getByUsername(username);
         if (user == null) {
             passwordEncoder.matches(loginDto.getPassword(), DUMMY_PASSWORD_HASH);
             recordLoginFailure(username, ip);
-            throw new BusinessException(ApiResponseConstant.UNAUTHORIZED.code(), "用户名或密码错误");
+            throw new BusinessException(ApiResponseConstant.UNAUTHORIZED.code(), "用户名或密码错误", "error.login.failed");
         }
         if (!passwordEncoder.matches(loginDto.getPassword(), user.getPassword())) {
             recordLoginFailure(username, ip);
-            throw new BusinessException(ApiResponseConstant.UNAUTHORIZED.code(), "用户名或密码错误");
+            throw new BusinessException(ApiResponseConstant.UNAUTHORIZED.code(), "用户名或密码错误", "error.login.failed");
         }
         if (!Integer.valueOf(UserStatus.ENABLED.getValue()).equals(user.getStatus())) {
-            throw new BusinessException(ApiResponseConstant.FORBIDDEN.code(), "账号已被禁用或锁定");
+            throw new BusinessException(ApiResponseConstant.FORBIDDEN.code(), "账号已被禁用或锁定", "error.login.disabled");
         }
 
         loginAttemptService.clear(username);
         user.setLastLoginTime(LocalDateTime.now());
         user.setLastLoginIp(ip);
         sysUserService.updateById(user);
-        // 无状态 JWT：签发即返回，服务端不落会话；username 写进 JWT extra，
-        // 接口日志的 username 冗余列从 token 解析，落库不用查库
+        // Mixin 模式：token 是 JWT（携带身份），会话落 Redis——登出/踢人/换发作废都靠会话记录；
+        // username 写进 JWT extra，接口日志的 username 冗余列从 token 解析，落库不用查库
         StpUtil.login(user.getId(), new SaLoginParameter().setExtra(SaTokenAuthConfig.USERNAME_EXTRA,
                 user.getUsername()));
         SaTokenInfo tokenInfo = StpUtil.getTokenInfo();

@@ -181,8 +181,8 @@ com.zjc.demo
 已登录：请求带 `Authorization: <token>` 头，token 从登录接口的 `data.tokenValue` 拿。token 仍是
 JWT（携带身份），但会话与 token 状态存 Redis（`application-redis.yaml` 的 `spring.data.redis` 连接，
 key 自带 `satoken:` 前缀与业务缓存天然隔离）：
-可踢人下线（`kick` 接口）、登出即删会话、`/api/sys/renew` 换发后旧 token 立即作废。本地起服务
-记得把 `redis` 加进激活 profiles（IDEA 运行配置），否则登录会话落在内存实现里，重启即丢。
+可踢人下线（`kick` 接口）、登出即删会话、`/api/sys/renew` 换发后旧 token 立即作废。Redis 属必需组件，
+`redis` profile 已进主配置默认 include，本地起服务记得先起 Redis（OrbStack 或 compose）。
 `timeout` 同时约束 Redis 会话与 JWT 有效期（默认 7 天）。
 未登录访问统一返回 401；登录失败锁定按登录名与 IP 双维度计数（内存），发生在签发之前。
 
@@ -208,6 +208,15 @@ IP / 用户 / 全局做固定窗口计数，超限 429（导出接口挂了 USER
 403/429 记（SECURITY），400/401/404 不记。两表靠 `trace_id` 关联；队列打满即丢弃并节流告警，
 日志任何故障不外溢到请求链路。登录时 username 写进 JWT extra，日志的 username 冗余列从 token
 解析，落库不用查库。
+
+**响应消息已国际化，按 `Accept-Language` 头切换。** `I18nConfig` 注册 LocaleResolver（未带头
+回退简体中文）+ 校验消息并进 Spring MessageSource；`GlobalExceptionHandler` 与业务异常按
+`messages*.properties`（`i18n/` 目录下：默认中文兜底、`messages_en.properties` 英文）解析文案——
+异常里的 `message` 是中文原文（日志与落库用），`messageKey` 指向消息文件供响应时按请求语言解析。
+key 约定见消息文件头注释：`error.<状态码>` 框架通用、`error.token.*` 会话细分、
+`error.<业务>` 高频文案、`validation.*` 校验占位符。内置语言：中文（兜底）、英文
+（`messages_en.properties`）、港繁（`messages_zh_HK.properties`，命中 `zh-HK` 头）；
+新增语言照抄对应文件补一份；校验注解直接写 `{validation.xxx}` 占位符即可参与翻译。
 
 **实体继承 `BaseEntity`。** 主键（雪花 ID）、逻辑删除、审计字段都在基类，时间字段由
 `MybatisPlusMetaObjectHandler` 自动填充，业务代码不用手写 `setCreateTime`。

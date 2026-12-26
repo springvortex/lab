@@ -20,7 +20,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import com.zjc.demo.core.config.I18nConfig;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -32,6 +34,7 @@ import org.springframework.test.web.servlet.MockMvc;
  *
  * @author jiancai.zhong
  */
+@Import(I18nConfig.class)
 @WebMvcTest(SysUserController.class)
 @DisplayName("SysUserController 接口切片")
 class SysUserControllerTest {
@@ -149,7 +152,7 @@ class SysUserControllerTest {
         mockMvc.perform(get("/api/sys/users/1"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value(401))
-                .andExpect(jsonPath("$.message").value("未登录或登录已过期，请重新登录"));
+                .andExpect(jsonPath("$.message").value("未提供访问令牌，请先登录"));
     }
 
     @Test

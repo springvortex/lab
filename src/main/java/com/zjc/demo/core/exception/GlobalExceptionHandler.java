@@ -35,6 +35,8 @@ import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.slf4j.MDC;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.MessageSource;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
@@ -91,6 +93,12 @@ public class GlobalExceptionHandler {
     private JsonMapper jsonMapper;
 
     /**
+     * 国际化消息源（messages*.properties）：响应文案按请求 Accept-Language 解析，key 约定见消息文件头。
+     */
+    @Resource
+    private MessageSource messageSource;
+
+    /**
      * 不记日志的静态资源路径名单。浏览器和爬虫会自动请求这些文件，记 WARN 只会淹没真正的错误。
      */
     private static final String[] IGNORED_RESOURCE_PATHS = {
@@ -121,7 +129,7 @@ public class GlobalExceptionHandler {
     }
 
     /**
-     * 业务异常，透传异常自身的错误码与提示信息。
+     * 业务异常，透传异常自身的错误码；消息按 {@code messageKey} 走国际化，未带 key 的直接透出原文。
      *
      * @param e 业务异常
      * @return 失败响应
@@ -134,7 +142,11 @@ public class GlobalExceptionHandler {
                 || e.getCode() == ApiResponseConstant.TOO_MANY_REQUESTS.code()) {
             publishError(e, ErrorReportEvent.SOURCE_SECURITY, e.getCode(), e.getCode());
         }
-        return ApiResponse.<Void>failure(e.getCode(), e.getMessage()).toResponseEntity();
+        // 响应文案按请求语言解析；日志与报错落库仍用原文，保持检索一致性
+        String message = e.getMessageKey() != null
+                ? i18n(e.getMessageKey(), e.getMessage(), e.getMessageArgs())
+                : e.getMessage();
+        return ApiResponse.<Void>failure(e.getCode(), message).toResponseEntity();
     }
 
     /**
@@ -142,7 +154,8 @@ public class GlobalExceptionHandler {
      *
      * <p>
      * 登录校验拦截器（见 SaTokenAuthConfig）抛出的 {@link NotLoginException} 统一翻译成 401，
-     * 文案固定，不区分具体原因，避免暴露 token 校验细节。
+     * 文案按异常类型细分（未携带 / 无效 / 过期 / 被踢下线），让被踢、被顶号的用户知道原因；
+     * 文案不暴露校验细节，服务端日志仍记录原文供排查。
      *
      * @param e 未登录异常
      * @return 401 响应
@@ -152,8 +165,15 @@ public class GlobalExceptionHandler {
         log.info("未登录访问: {}", e.getMessage());
         // 401 请求没进 WebLogAspect（切面只拦 Controller），补一条精简访问日志，未登录扫描行为才可追溯
         publishAccessForInterceptor(ApiResponseConstant.UNAUTHORIZED.code());
-        return ApiResponse.<Void>failure(ApiResponseConstant.UNAUTHORIZED.code(),
-                "未登录或登录已过期，请重新登录").toResponseEntity();
+        String message = switch (e.getType()) {
+            case NotLoginException.NOT_TOKEN -> i18n("error.token.missing", "未提供访问令牌，请先登录");
+            case NotLoginException.INVALID_TOKEN -> i18n("error.token.invalid", "访问令牌无效，请重新登录");
+            case NotLoginException.TOKEN_TIMEOUT -> i18n("error.token.expired", "登录已过期，请重新登录");
+            case NotLoginException.BE_REPLACED, NotLoginException.KICK_OUT ->
+                    i18n("error.token.kicked", "账号已在其他设备登录或被强制下线");
+            default -> i18n(ApiResponseConstant.UNAUTHORIZED);
+        };
+        return ApiResponse.<Void>failure(ApiResponseConstant.UNAUTHORIZED.code(), message).toResponseEntity();
     }
 
     /**
@@ -223,7 +243,7 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(MissingServletRequestParameterException.class)
     public ResponseEntity<ApiResponse<Void>> handleMissingParam(MissingServletRequestParameterException e) {
-        String message = "缺少必填参数: " + e.getParameterName();
+        String message = i18n("error.param.missing", "缺少必填参数: " + e.getParameterName(), e.getParameterName());
         log.warn(message);
         return ApiResponse.<Void>failure(ApiResponseConstant.PARAM_INVALID.code(), message).toResponseEntity();
     }
@@ -240,7 +260,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ApiResponse<Void>> handleNotReadable(HttpMessageNotReadableException e) {
         log.warn("请求体解析失败: {}", e.getMessage());
-        return ApiResponse.<Void>failure(ApiResponseConstant.BAD_REQUEST).toResponseEntity();
+        return ApiResponse.<Void>failure(ApiResponseConstant.BAD_REQUEST.code(), i18n(ApiResponseConstant.BAD_REQUEST)).toResponseEntity();
     }
 
     /**
@@ -252,7 +272,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
     public ResponseEntity<ApiResponse<Void>> handleMediaTypeNotSupported(HttpMediaTypeNotSupportedException e) {
         log.warn("不支持的请求体类型: {}", e.getContentType());
-        return ApiResponse.<Void>failure(ApiResponseConstant.UNSUPPORTED_MEDIA_TYPE).toResponseEntity();
+        return ApiResponse.<Void>failure(ApiResponseConstant.UNSUPPORTED_MEDIA_TYPE.code(), i18n(ApiResponseConstant.UNSUPPORTED_MEDIA_TYPE)).toResponseEntity();
     }
 
     /**
@@ -264,7 +284,8 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(HttpMediaTypeNotAcceptableException.class)
     public ResponseEntity<ApiResponse<Void>> handleMediaTypeNotAcceptable(HttpMediaTypeNotAcceptableException e) {
         log.warn("无法产出客户端要求的响应类型: {}", e.getMessage());
-        return ApiResponse.<Void>failure(HttpStatus.NOT_ACCEPTABLE, "无法产出客户端要求的响应类型").toResponseEntity();
+        return ApiResponse.<Void>failure(HttpStatus.NOT_ACCEPTABLE,
+                i18n("error.406", "无法产出客户端要求的响应类型")).toResponseEntity();
     }
 
     /**
@@ -278,10 +299,10 @@ public class GlobalExceptionHandler {
         String resourcePath = e.getResourcePath();
         if (isIgnoredResource(resourcePath)) {
             // 浏览器自动请求，属于正常行为，不记录日志
-            return ApiResponse.<Void>failure(ApiResponseConstant.NOT_FOUND).toResponseEntity();
+            return ApiResponse.<Void>failure(ApiResponseConstant.NOT_FOUND.code(), i18n(ApiResponseConstant.NOT_FOUND)).toResponseEntity();
         }
         log.warn("请求路径不存在: {}", resourcePath);
-        return ApiResponse.<Void>failure(ApiResponseConstant.NOT_FOUND).toResponseEntity();
+        return ApiResponse.<Void>failure(ApiResponseConstant.NOT_FOUND.code(), i18n(ApiResponseConstant.NOT_FOUND)).toResponseEntity();
     }
 
     /**
@@ -293,7 +314,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(OpenApiResourceNotFoundException.class)
     public ResponseEntity<ApiResponse<Void>> handleOpenApiResourceNotFound(OpenApiResourceNotFoundException e) {
         log.warn("接口文档分组不存在: {}", e.getMessage());
-        return ApiResponse.<Void>failure(ApiResponseConstant.NOT_FOUND).toResponseEntity();
+        return ApiResponse.<Void>failure(ApiResponseConstant.NOT_FOUND.code(), i18n(ApiResponseConstant.NOT_FOUND)).toResponseEntity();
     }
 
     /**
@@ -306,7 +327,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResponse<Void>> handleMethodNotSupported(HttpRequestMethodNotSupportedException e) {
         log.warn("不支持的请求方法: {}", e.getMethod());
         return ApiResponse.<Void>failure(ApiResponseConstant.METHOD_NOT_ALLOWED.code(),
-                ApiResponseConstant.METHOD_NOT_ALLOWED.message() + ": " + e.getMethod()).toResponseEntity();
+                i18n("error.405", "请求方法不支持: " + e.getMethod(), e.getMethod())).toResponseEntity();
     }
 
     /**
@@ -318,7 +339,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(AsyncRequestTimeoutException.class)
     public ResponseEntity<ApiResponse<Void>> handleAsyncTimeout(AsyncRequestTimeoutException e) {
         log.warn("异步请求处理超时: {}", e.getMessage());
-        return ApiResponse.<Void>failure(ApiResponseConstant.REQUEST_TIMEOUT).toResponseEntity();
+        return ApiResponse.<Void>failure(ApiResponseConstant.REQUEST_TIMEOUT.code(), i18n(ApiResponseConstant.REQUEST_TIMEOUT)).toResponseEntity();
     }
 
     /**
@@ -335,7 +356,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public ResponseEntity<ApiResponse<Void>> handleMaxUploadSize(MaxUploadSizeExceededException e) {
         log.warn("上传文件超过限制: {}", e.getMessage());
-        return ApiResponse.<Void>failure(ApiResponseConstant.PAYLOAD_TOO_LARGE).toResponseEntity();
+        return ApiResponse.<Void>failure(ApiResponseConstant.PAYLOAD_TOO_LARGE.code(), i18n(ApiResponseConstant.PAYLOAD_TOO_LARGE)).toResponseEntity();
     }
 
     /**
@@ -352,7 +373,7 @@ public class GlobalExceptionHandler {
         if (resolved.is5xxServerError()) {
             log.error("框架异常(状态码 {}): {}", resolved.value(), e.getMessage(), e);
             publishError(e, ErrorReportEvent.SOURCE_SYSTEM, e.getStatusCode().value(), resolved.value());
-            return ApiResponse.<Void>failure(ApiResponseConstant.INTERNAL_ERROR).toResponseEntity();
+            return ApiResponse.<Void>failure(ApiResponseConstant.INTERNAL_ERROR.code(), i18n(ApiResponseConstant.INTERNAL_ERROR)).toResponseEntity();
         }
         // 4xx 属于调用方用法问题，把框架给出的具体原因透出去更有助于联调
         String detail = e.getBody().getDetail();
@@ -372,7 +393,7 @@ public class GlobalExceptionHandler {
         log.error("未预期异常", e);
         publishError(e, ErrorReportEvent.SOURCE_SYSTEM, ApiResponseConstant.INTERNAL_ERROR.code(),
                 ApiResponseConstant.INTERNAL_ERROR.code());
-        return ApiResponse.<Void>failure(ApiResponseConstant.INTERNAL_ERROR).toResponseEntity();
+        return ApiResponse.<Void>failure(ApiResponseConstant.INTERNAL_ERROR.code(), i18n(ApiResponseConstant.INTERNAL_ERROR)).toResponseEntity();
     }
 
     /**
@@ -565,5 +586,32 @@ public class GlobalExceptionHandler {
      */
     private String formatFieldError(FieldError fieldError) {
         return fieldError.getField() + ": " + fieldError.getDefaultMessage();
+    }
+
+    /**
+     * 按常量取国际化消息：key 约定为 {@code error.<HTTP状态码>}，兜底常量自带的中文文案。
+     *
+     * @param constant 状态码常量
+     * @param args     消息参数
+     * @return 当前请求语言的消息
+     */
+    private String i18n(ApiResponseConstant constant, Object... args) {
+        return i18n("error." + constant.code(), constant.message(), args);
+    }
+
+    /**
+     * 按消息键取国际化文案，解析失败兜底原文。
+     *
+     * @param key      消息键（messages*.properties）
+     * @param fallback 解析失败时的兜底文案
+     * @param args     消息参数，填充 {@code {0}} 占位符
+     * @return 当前请求语言的消息
+     */
+    private String i18n(String key, String fallback, Object... args) {
+        try {
+            return messageSource.getMessage(key, args, fallback, LocaleContextHolder.getLocale());
+        } catch (Exception e) {
+            return fallback;
+        }
     }
 }

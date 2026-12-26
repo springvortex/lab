@@ -20,7 +20,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import com.zjc.demo.core.config.I18nConfig;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -32,6 +34,7 @@ import org.springframework.test.web.servlet.MockMvc;
  *
  * @author jiancai.zhong
  */
+@Import(I18nConfig.class)
 @WebMvcTest({SysRoleController.class, SysUserController.class})
 @DisplayName("SysRoleController 接口切片")
 class SysRoleControllerTest {

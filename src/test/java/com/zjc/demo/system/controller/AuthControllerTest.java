@@ -17,7 +17,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import com.zjc.demo.core.config.I18nConfig;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -32,6 +34,7 @@ import org.springframework.test.web.servlet.MockMvc;
  *
  * @author jiancai.zhong
  */
+@Import(I18nConfig.class)
 @WebMvcTest({AuthController.class, SysUserController.class})
 @DisplayName("AuthController 接口切片")
 class AuthControllerTest {
@@ -111,6 +114,45 @@ class AuthControllerTest {
         mockMvc.perform(get("/api/sys/me"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value(401));
+    }
+
+    @Test
+    @DisplayName("i18n：Accept-Language en-US 登录失败返回英文文案")
+    void loginFailsWithEnglishLocale() throws Exception {
+        given(sysUserService.getByUsername("en-user")).willReturn(user("en-user"));
+        given(passwordEncoder.matches("wrong", "$2a$10$cipher")).willReturn(false);
+
+        mockMvc.perform(post("/api/sys/login")
+                        .header("Accept-Language", "en-US")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"en-user\",\"password\":\"wrong\"}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.message").value("Incorrect username or password"));
+    }
+
+    @Test
+    @DisplayName("i18n：Accept-Language en-US 校验消息返回英文（validator Locale 跟随）")
+    void validationFailsWithEnglishLocale() throws Exception {
+        mockMvc.perform(post("/api/sys/login")
+                        .header("Accept-Language", "en-US")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"\",\"password\":\"plain\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("username: Username is required"));
+    }
+
+    @Test
+    @DisplayName("i18n：Accept-Language zh-HK 登录失败返回港繁文案")
+    void loginFailsWithHongKongLocale() throws Exception {
+        given(sysUserService.getByUsername("hk-user")).willReturn(user("hk-user"));
+        given(passwordEncoder.matches("wrong", "$2a$10$cipher")).willReturn(false);
+
+        mockMvc.perform(post("/api/sys/login")
+                        .header("Accept-Language", "zh-HK")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"hk-user\",\"password\":\"wrong\"}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.message").value("用戶名稱或密碼錯誤"));
     }
 
     /**

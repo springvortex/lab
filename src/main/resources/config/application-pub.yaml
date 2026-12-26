@@ -13,6 +13,12 @@ spring:
   # 内部模板为 null，登录写会话即 NPE；正式注册见 SaTokenDaoConfig（自动配置 imports）
   autoconfigure:
     exclude: cn.dev33.satoken.dao.SaTokenDaoForRedisTemplate
+  # 国际化：消息文件 resources/i18n/messages*.properties（默认中文兜底）；
+  # fallback-to-system-locale=false 让未知语言回退默认文件，而不是跟随 JVM Locale
+  messages:
+    basename: i18n/messages
+    encoding: UTF-8
+    fallback-to-system-locale: false
   lifecycle:
     # 优雅停机的等待上限，超过则强制关闭
     timeout-per-shutdown-phase: 30s

@@ -72,7 +72,8 @@ public class PermissionInterceptor implements HandlerInterceptor {
             return true;
         }
         throw new BusinessException(ApiResponseConstant.FORBIDDEN.code(),
-                "无权限执行该操作，需要权限点「" + annotation.value() + "」");
+                "无权限执行该操作，需要权限点「" + annotation.value() + "」",
+                "error.permission.denied", annotation.value());
     }
 
     /**

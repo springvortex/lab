@@ -12,3 +12,4 @@ spring:
       - db
       - jasypt
       - sa
+      - redis
