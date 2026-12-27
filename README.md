@@ -153,6 +153,10 @@ com.zjc.demo
 | GET | `/api/sys/roles` | 分页查询角色（`sys:role:manage`） |
 | POST | `/api/files` | 上传文件（示例：扩展名白名单，2 秒防重复提交） |
 | GET | `/api/files/{yyyyMM}/{name}` | 下载文件（示例：路径穿越防护） |
+| GET | `/api/sys/logs/api` | 分页查接口调用日志（`sys:log:query`；traceId/用户/路径/状态码/时间区间，列表不含大字段） |
+| GET | `/api/sys/logs/api/{id}` | 接口日志详情：含脱敏后的请求头与出入参原文 |
+| GET | `/api/sys/logs/error` | 分页查报错日志（`sys:log:query`；来源/关键字/状态码/时间区间，列表不含堆栈） |
+| GET | `/api/sys/logs/error/{id}` | 报错日志详情：含堆栈、入参快照与主机信息 |
 | GET | `/api/sys/dicts` | 列出全部字典类型 |
 | GET | `/api/sys/dicts/{type}` | 查字典项，如 `user-status` |
 | GET | `/api/jasypt/encrypt` | 生成密文（prod 环境接口不存在） |
@@ -218,6 +222,21 @@ key 约定见消息文件头注释：`error.<状态码>` 框架通用、`error.t
 `error.<业务>` 高频文案、`validation.*` 校验占位符。内置语言：中文（兜底）、英文
 （`messages_en.properties`）、港繁（`messages_zh_HK.properties`，命中 `zh-HK` 头）；
 新增语言照抄对应文件补一份；校验注解直接写 `{validation.xxx}` 占位符即可参与翻译。
+
+**过期日志自动清理，保留期可配。** `LogCleanupTask` 每天凌晨 2 点分批物理删除超过
+`app.log.cleanup.retention-days`（默认 180 天）的日志，`cron`/`batch-size`/`enabled` 都可配，
+关闭后改走 DBA 脚本。清理走原生 SQL 绕过 MP 逻辑删除（见踩坑 12），软删行同样被清；
+多实例部署下删除幂等安全，引入不可重复执行的任务时建议接 ShedLock。
+
+**管理操作走注解审计，before/after 记进 sys_audit_log。** 写操作挂
+`@AuditLog(action, objectType, objectIdParam)`（示例见 SysUserController 的五处），切面在
+proceed 前后各查一次库取快照并做**字段级 diff**——update 只记变更字段对，create/delete 记
+单侧全量，KICK 只记动作。脱敏口径：password/token/secret 整键剔除（密文也不留）、
+phone 打码中段、email 明文，被操作对象的审计列（update_time 等）不进 diff 防噪音。
+失败只记安全类（403/429），与 error_log 口径一致；**403 发生在权限拦截器层，切面拦不到**，
+由 PermissionInterceptor 读注解直接发事件。快照查询走
+`AuditSnapshotProvider`（core 接口 / system 实现），新增可审计对象在实现类登记一个 case。
+审计落库与日志同款异步队列（打满即丢不反压业务），trace_id 与技术日志互相串联。
 
 **实体继承 `BaseEntity`。** 主键（雪花 ID）、逻辑删除、审计字段都在基类，时间字段由
 `MybatisPlusMetaObjectHandler` 自动填充，业务代码不用手写 `setCreateTime`。
@@ -363,7 +382,13 @@ pub 里把它配成比上传上限略大，就是为了让响应能送出去；�
 （跨 Bean，走代理）所以没踩到；要在 Service 内部复用缓存方法时，把查询拆到另一个 Bean，
 或注入自身代理。同理 `@CacheEvict` 的方法也必须从外部调用。
 
-**12. 不要把 SaManager 的上下文换成 ReadOnly 实现。** Sa-Token 1.46 starter 的上下文过滤器链
+**12. MP 开启逻辑删除后，物理删除必须走原生 SQL。** 全局 `logic-delete-field: deleted`
+会让 BaseMapper 的所有 delete 都被拦截成 `UPDATE SET deleted=1`——日志表的过期清理
+（`LogCleanupTask`）需要的是物理删除，MP 方法完全够不着。解法是 Mapper 写 `@Delete` 原生
+SQL（`DELETE WHERE id IN (SELECT ... LIMIT n)`，PG 的 DELETE 不支持直接 LIMIT），
+顺带解决分批删控制事务体量的问题。日志这类「无软删语义、过期即消失」的表，软删行也要能被清理触达。
+
+**13. 不要把 SaManager 的上下文换成 ReadOnly 实现。** Sa-Token 1.46 starter 的上下文过滤器链
 （ContextFilter 写 ThreadLocal box → CorsFilter 读 box）依赖 `SaManager.getSaTokenContext()`
 是 ThreadLocal 系实现；把它覆盖成 `SaTokenContextForSpringInJakartaServlet`（ReadOnly）后，
 `setContext` 变空操作、`getModelBox()` 恒为 null，**任何进过滤器链的请求都会在 CorsFilter 抛

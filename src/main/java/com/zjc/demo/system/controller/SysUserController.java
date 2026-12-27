@@ -14,6 +14,8 @@ import com.zjc.demo.common.constant.system.UserStatus;
 import com.zjc.demo.common.constant.web.ApiResponseConstant;
 import com.zjc.demo.common.web.ApiResponse;
 import com.zjc.demo.common.web.PageResult;
+import com.zjc.demo.core.audit.AuditAction;
+import com.zjc.demo.core.audit.AuditLog;
 import com.zjc.demo.core.config.SaTokenAuthConfig;
 import com.zjc.demo.core.exception.BusinessException;
 import com.zjc.demo.core.ratelimit.RateLimit;
@@ -104,6 +106,7 @@ public class SysUserController {
      */
     @PostMapping("/api/sys/users")
     @RequiresPermission(RolePermission.SYS_USER_CREATE)
+    @AuditLog(action = AuditAction.CREATE, objectType = "SysUser")
     @Operation(summary = "新增用户")
     public ApiResponse<Long> create(@RequestBody @Valid SysUserDto sysUserDto) {
         if (!StringUtils.hasText(sysUserDto.getPassword())) {
@@ -179,6 +182,7 @@ public class SysUserController {
      */
     @PutMapping("/api/sys/users/{id}")
     @RequiresPermission(RolePermission.SYS_USER_UPDATE)
+    @AuditLog(action = AuditAction.UPDATE, objectType = "SysUser", objectIdParam = "id")
     @Operation(summary = "修改用户")
     public ApiResponse<Boolean> update(@PathVariable Long id, @RequestBody @Valid SysUserDto sysUserDto) {
         SysUser existing = requireUser(id);
@@ -212,6 +216,7 @@ public class SysUserController {
      */
     @PutMapping("/api/sys/users/{id}/status")
     @RequiresPermission(RolePermission.SYS_USER_UPDATE)
+    @AuditLog(action = AuditAction.UPDATE, objectType = "SysUser", objectIdParam = "id")
     @Operation(summary = "修改用户状态")
     public ApiResponse<Boolean> changeStatus(@PathVariable Long id, @RequestParam Integer status) {
         if (!UserStatus.isValid(status)) {
@@ -236,6 +241,7 @@ public class SysUserController {
      */
     @DeleteMapping("/api/sys/users/{id}")
     @RequiresPermission(RolePermission.SYS_USER_DELETE)
+    @AuditLog(action = AuditAction.DELETE, objectType = "SysUser", objectIdParam = "id")
     @Operation(summary = "删除用户（逻辑删除）")
     public ApiResponse<Boolean> delete(@PathVariable Long id) {
         requireUser(id);
@@ -254,6 +260,7 @@ public class SysUserController {
      */
     @PostMapping("/api/sys/users/{id}/kick")
     @RequiresPermission(RolePermission.SYS_USER_KICK)
+    @AuditLog(action = AuditAction.KICK, objectType = "SysUser", objectIdParam = "id")
     @Operation(summary = "踢人下线（强制该账号全部端失效）")
     public ApiResponse<Void> kick(@PathVariable Long id) {
         requireUser(id);

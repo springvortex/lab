@@ -7,6 +7,21 @@
 
 ### 新增
 
+- **操作审计日志**：管理操作的 before/after 变更记录落 sys_audit_log——`@AuditLog` 注解 +
+  切面（proceed 前后各查一次库做**字段级 diff**：update 只记变更字段对、create/delete 记
+  单侧全量、KICK 只记动作）；脱敏口径 password/token/secret 整键剔除、phone 打码、
+  被操作对象的审计列不进 diff；失败只记安全类（403/429），与 error_log 口径一致；
+  403 发生在权限拦截器层，PermissionInterceptor 读注解直接发审计事件；
+  快照查询走 AuditSnapshotProvider（core 接口 / system 实现），异步落库与日志同款队列
+- **过期日志定时清理**：`LogCleanupTask` 每天凌晨 2 点分批物理删除超保留期的
+  sys_api_log/sys_error_log（默认 180 天，`app.log.cleanup.*` 可配保留天数/cron/批大小/开关）；
+  清理走 Mapper 原生 SQL（DELETE WHERE id IN (SELECT ... LIMIT)）绕过 MP 逻辑删除拦截
+  ——日志无软删语义，软删行同样物理清理；分批循环避免大事务长锁表；
+  Testcontainers 集成测试覆盖「过期删/新鲜留/软删行也删/幂等」
+- **日志查询接口**：`sys_api_log`/`sys_error_log` 从只写不读到可查——分页 + 详情共 4 个接口
+  （`sys:log:query` 权限点），支持 traceId / 操作人 / 路径 / 报错来源 / 状态码 / 时间区间过滤；
+  列表视图排除大字段（请求头与出入参原文、堆栈、serverInfo，MapStruct 白名单语义），
+  原文走详情接口；列表查询 SQL 层 select 排除大列，避免一页数据把响应撑爆
 - **生产配置模板**：`application-prod.yaml` 补全——此前 compose 以 `prod` profile 启动但
   文件只有 springdoc/jasypt 两项；现在 Swagger 关闭、Actuator 收敛到 health（详情不泄露）、
   DB/Redis/JWT/Jasypt 全部环境变量注入且不给默认值（fail fast，缺失启动即失败），
