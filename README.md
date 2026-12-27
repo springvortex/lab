@@ -208,6 +208,15 @@ IP / 用户 / 全局做固定窗口计数，超限 429（导出接口挂了 USER
 `@RepeatSubmit(intervalSeconds)` 拦「同调用方 + 同参数」的重复提交，业务抛异常会撤销标记
 允许立即重试（上传接口挂了 2 秒防手抖）。都是单机内存实现，多实例各算各的，接 Redis 换切面实现即可。
 
+**密码强度按配置档位校验。** `app.security.password-policy.level` 三档（SIMPLE=仅长度 /
+MEDIUM=字母+数字 / STRONG=大写+小写+数字+特殊字符），`min-length` 默认 8；
+生效入口是 `@PasswordStrength` 注解（SysUserDto.password）与 Excel 导入行校验，
+违规消息走 i18n。登录不受影响——强度只在设置 / 修改密码时校验。
+
+**上传文件有文件头校验。** 扩展名可伪造，写入前比对内容前几字节与该扩展名的
+已知 magic bytes（jpg/png/pdf/zip 容器等），不符抛 400；文本类无文件头跳过，
+由扩展名白名单兜底。
+
 **接口与报错日志自动落库。** `WebLogAspect` 把每次请求的出入参（脱敏 + 8KB 截断）异步写入
 `sys_api_log`；`GlobalExceptionHandler` 命中规则时异步写入 `sys_error_log`：5xx 全记（SYSTEM）、
 403/429 记（SECURITY），400/401/404 不记。两表靠 `trace_id` 关联；队列打满即丢弃并节流告警，
