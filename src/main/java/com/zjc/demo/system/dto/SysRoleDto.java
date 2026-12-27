@@ -19,18 +19,18 @@ import java.io.Serializable;
 @Schema(description = "新建角色入参")
 public record SysRoleDto(
         @Schema(description = "角色码，小写字母/数字/连字符", example = "auditor")
-        @NotBlank(message = "角色码不能为空")
-        @Size(max = 64, message = "角色码不能超过 64 个字符")
+        @NotBlank(message = "{validation.role.code.blank}")
+        @Size(max = 64, message = "{validation.role.code.size}")
         @Pattern(regexp = "^[a-z0-9][a-z0-9-]*$", message = "角色码只能包含小写字母、数字与连字符")
         String code,
 
         @Schema(description = "角色名称")
-        @NotBlank(message = "角色名称不能为空")
-        @Size(max = 64, message = "角色名称不能超过 64 个字符")
+        @NotBlank(message = "{validation.role.name.blank}")
+        @Size(max = 64, message = "{validation.role.name.size}")
         String name,
 
         @Schema(description = "备注")
-        @Size(max = 500, message = "备注不能超过 500 个字符")
+        @Size(max = 500, message = "{validation.role.remark.size}")
         String remark) implements Serializable {
 
     @Serial

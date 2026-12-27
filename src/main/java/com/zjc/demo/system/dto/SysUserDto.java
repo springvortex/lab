@@ -5,6 +5,7 @@ import lombok.Setter;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
+import com.zjc.demo.core.security.PasswordStrength;
 import jakarta.validation.constraints.Size;
 import java.io.Serial;
 import java.io.Serializable;
@@ -36,23 +37,24 @@ public class SysUserDto implements Serializable {
     /**
      * 密码，新增时必填，修改时留空表示不改动。
      */
-    @Size(max = 128, message = "密码不能超过 128 个字符")
+    @PasswordStrength
+    @Size(max = 128, message = "{validation.password.size}")
     private String password;
 
-    @Size(max = 64, message = "昵称不能超过 64 个字符")
+    @Size(max = 64, message = "{validation.nickname.size}")
     private String nickname;
 
-    @Size(max = 64, message = "真实姓名不能超过 64 个字符")
+    @Size(max = 64, message = "{validation.realname.size}")
     private String realName;
 
-    @Pattern(regexp = "^1[3-9]\\d{9}$", message = "手机号格式不正确")
+    @Pattern(regexp = "^1[3-9]\\d{9}$", message = "{validation.phone.format}")
     private String phone;
 
-    @Email(message = "邮箱格式不正确")
-    @Size(max = 128, message = "邮箱不能超过 128 个字符")
+    @Email(message = "{validation.email.format}")
+    @Size(max = 128, message = "{validation.email.size}")
     private String email;
 
-    @Size(max = 255, message = "头像地址不能超过 255 个字符")
+    @Size(max = 255, message = "{validation.avatar.size}")
     private String avatar;
 
     /**
@@ -69,6 +71,6 @@ public class SysUserDto implements Serializable {
 
     private Long deptId;
 
-    @Size(max = 500, message = "备注不能超过 500 个字符")
+    @Size(max = 500, message = "{validation.remark.size}")
     private String remark;
 }
