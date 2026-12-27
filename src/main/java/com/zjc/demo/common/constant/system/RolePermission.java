@@ -46,6 +46,18 @@ public final class RolePermission {
     public static final String SYS_USER_ROLE_ASSIGN = "sys:user:role:assign";
     /** 日志查询（接口调用日志 / 报错日志的列表与详情） */
     public static final String SYS_LOG_QUERY = "sys:log:query";
+    /** 邮件模板查询（详情 / 分页） */
+    public static final String SYS_MAIL_TEMPLATE_QUERY = "sys:mail:template:query";
+    /** 邮件模板新增 */
+    public static final String SYS_MAIL_TEMPLATE_CREATE = "sys:mail:template:create";
+    /** 邮件模板修改 */
+    public static final String SYS_MAIL_TEMPLATE_UPDATE = "sys:mail:template:update";
+    /** 邮件模板删除 */
+    public static final String SYS_MAIL_TEMPLATE_DELETE = "sys:mail:template:delete";
+    /** 邮件发送（测试发送 / 失败重发） */
+    public static final String SYS_MAIL_SEND = "sys:mail:send";
+    /** 邮件发送记录查询（列表 / 详情） */
+    public static final String SYS_MAIL_RECORD_QUERY = "sys:mail:record:query";
 
     /**
      * 普通角色 → 权限点集合。放行即生效，粒度到权限点；

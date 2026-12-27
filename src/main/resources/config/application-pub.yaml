@@ -65,6 +65,16 @@ app:
     password-policy:
       level: MEDIUM
       min-length: 8
+  # 电邮模块：失败重试与附件上限（SMTP 连接参数在 application-mail.yaml）
+  mail:
+    retry:
+      # 关掉后发送失败只记 FAILED，由人工在记录页重发
+      enabled: true
+      # 单条记录最多重试次数，超过后保持 FAILED 等人工处理
+      max-retries: 3
+    attachment:
+      # 单个附件大小上限（MB），超出 400 拒绝
+      max-size-mb: 10
   # 定时清理过期日志（sys_api_log / sys_error_log）：每天凌晨 2 点分批物理删除，
   # 保留 180 天。多实例部署任务幂等安全（重复删同一批行只是竞争浪费）；
   # 引入其它不可重复执行的任务时建议接 ShedLock。关闭后改走 DBA 脚本治理。

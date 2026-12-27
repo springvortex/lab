@@ -1,0 +1,21 @@
+# 电邮模块（SMTP）：模板存 DB（sys_mail_template），Thymeleaf 直接渲染字符串；
+# 发送记录落 sys_mail_record（PENDING / SENT / FAILED），失败由重试任务捡走重发。
+# SMTP 连接参数全部环境变量注入——fork 者填自己的 SMTP 服务商即可，
+# spring.mail.username 同时作为默认发件人（From）。
+# 应用启动不要求 SMTP 可用：发送时才真正连接，未配置真实 SMTP 不影响启动与其他功能。
+spring:
+  mail:
+    host: ${MAIL_HOST:smtp.example.com}
+    port: ${MAIL_PORT:465}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    default-encoding: UTF-8
+    properties:
+      mail.smtp.auth: true
+      # 465 是隐式 SSL 端口；换 587 明文 STARTTLS 时改成 ssl.enable=false + starttls.enable=true
+      mail.smtp.ssl.enable: true
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 10000
+      mail.smtp.writetimeout: 10000
+      # 排查 SMTP 握手问题时临时开 true
+      mail.debug: false
