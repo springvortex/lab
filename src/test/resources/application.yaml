@@ -8,7 +8,10 @@
 #    真正生效的是上面的 dao-mode 开关）。
 spring:
   profiles:
-    active: pub,cors,db,jasypt,sa,dev
+    # mail 也要激活：MailAsyncSender 构造注入 JavaMailSender，auto-config 的条件是
+    # spring.mail.host 存在——mail profile 提供占位 host 即可创建 bean，测试不真连 SMTP；
+    # redis 保持不激活：测试用 dao-mode=memory（见下），Redis 链路由启动冒烟验证
+    active: pub,cors,db,jasypt,sa,dev,mail
   autoconfigure:
     exclude:
       - cn.dev33.satoken.dao.SaTokenDaoForRedisTemplate
