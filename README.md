@@ -217,6 +217,17 @@ MEDIUM=字母+数字 / STRONG=大写+小写+数字+特殊字符），`min-length
 已知 magic bytes（jpg/png/pdf/zip 容器等），不符抛 400；文本类无文件头跳过，
 由扩展名白名单兜底。
 
+**电邮模块：模板存 DB，参数契约强校验。** `sys_mail_template` 按业务代码（如
+`WELCOME`）存 Thymeleaf 模板，`StringTemplateResolver` 直接渲染字符串不落文件；
+`params` 列声明参数契约（name/desc/required），发送时校验传入参数与声明完全一致
+——缺必填、传未声明 key 都 400，「参数个数」由集合相等天然保证。发送默认异步
+（`async=false` 同步等待 SMTP 结果），先落 `sys_mail_record`（PENDING → SENT/FAILED，
+收抄送 / 密送 / 附件快照全记），失败由 `MailRetryTask` 每 30 分钟按参数快照回放重试
+（最多 3 次，可配 `app.mail.retry.*`），也可在记录页人工重发。SMTP 连接参数全在
+`application-mail.yaml` 环境变量注入，`spring.mail.username` 兼作默认发件人；
+未配置真实 SMTP 不影响启动，发送时才真正连接。业务代码内部发邮件直接注入
+`MailSendService`，不走 HTTP。
+
 **接口与报错日志自动落库。** `WebLogAspect` 把每次请求的出入参（脱敏 + 8KB 截断）异步写入
 `sys_api_log`；`GlobalExceptionHandler` 命中规则时异步写入 `sys_error_log`：5xx 全记（SYSTEM）、
 403/429 记（SECURITY），400/401/404 不记。两表靠 `trace_id` 关联；队列打满即丢弃并节流告警，

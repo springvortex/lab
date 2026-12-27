@@ -7,6 +7,14 @@
 
 ### 新增
 
+- **电邮模块**：邮件模板存 DB（Thymeleaf `StringTemplateResolver` 渲染，code 唯一、
+  params 参数契约）+ 发送记录表（PENDING/SENT/FAILED，params/attachments jsonb 快照）；
+  发送支持抄送/密送/附件（复用上传产物、防穿越与大小上限）、默认异步可选同步、
+  参数缺失/多传强校验；失败 30 分钟自动重试（最多 3 次）+ 记录页人工重发；
+  SMTP 全环境变量注入，独立 `mail` profile；业务内部注入 `MailSendService` 直用
+  投递 MIME 组装由 GreenMail 内嵌 SMTP 集成测试真实验证（收件人/抄送/密送/附件/转义）；
+  模板变量统一 `${name}` 语法——渲染前自动补 Thymeleaf 内联标记（HTML 转义防注入、纯文本不转义）
+
 - **操作审计日志**：管理操作的 before/after 变更记录落 sys_audit_log——`@AuditLog` 注解 +
   切面（proceed 前后各查一次库做**字段级 diff**：update 只记变更字段对、create/delete 记
   单侧全量、KICK 只记动作）；脱敏口径 password/token/secret 整键剔除、phone 打码、
