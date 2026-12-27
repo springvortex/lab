@@ -13,6 +13,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -56,6 +58,24 @@ public class FileController {
             "jpg", "jpeg", "png", "gif", "webp", "pdf", "txt", "csv", "xlsx", "xls", "doc", "docx", "zip");
 
     /**
+     * 文件头（magic bytes）白名单：扩展名可伪造，写入前比对文件头字节，
+     * 防止把可执行脚本 / HTML 改名成白名单扩展名上传。
+     * 文本类（txt/csv/md）无固定文件头，跳过 magic 校验，由扩展名白名单兜底。
+     */
+    private static final Map<String, List<byte[]>> MAGIC_HEADERS = Map.ofEntries(
+            Map.entry("jpg", List.of(new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF})),
+            Map.entry("jpeg", List.of(new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF})),
+            Map.entry("png", List.of(new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A})),
+            Map.entry("gif", List.of(new byte[]{0x47, 0x49, 0x46, 0x38})),
+            Map.entry("webp", List.of(new byte[]{0x52, 0x49, 0x46, 0x46})),
+            Map.entry("pdf", List.of(new byte[]{0x25, 0x50, 0x44, 0x46})),
+            Map.entry("xlsx", List.of(new byte[]{0x50, 0x4B, 0x03, 0x04})),
+            Map.entry("xls", List.of(new byte[]{(byte) 0xD0, (byte) 0xCF, 0x11, (byte) 0xE0})),
+            Map.entry("doc", List.of(new byte[]{(byte) 0xD0, (byte) 0xCF, 0x11, (byte) 0xE0})),
+            Map.entry("docx", List.of(new byte[]{0x50, 0x4B, 0x03, 0x04})),
+            Map.entry("zip", List.of(new byte[]{0x50, 0x4B, 0x03, 0x04})));
+
+    /**
      * 存储名校验：UUID + 扩展名之外的输入一律拒绝。
      */
     private static final Pattern STORED_NAME_PATTERN = Pattern.compile("[A-Za-z0-9._-]+");
@@ -92,9 +112,12 @@ public class FileController {
         }
         String extension = extensionOf(file.getOriginalFilename());
         if (extension == null || !ALLOWED_EXTENSIONS.contains(extension)) {
+            String allowed = String.join("、", ALLOWED_EXTENSIONS.stream().sorted().toList());
             throw new BusinessException(ApiResponseConstant.PARAM_INVALID.code(),
-                    "不支持的文件类型，允许：" + String.join("、", ALLOWED_EXTENSIONS.stream().sorted().toList()));
+                    "不支持的文件类型，允许：" + allowed,
+                    "error.file.extension", allowed);
         }
+        validateMagicBytes(file, extension);
 
         String monthDir = MONTH_FORMAT.format(LocalDate.now());
         String storedName = UUID.randomUUID() + "." + extension;
@@ -155,5 +178,55 @@ public class FileController {
             return null;
         }
         return originalName.substring(dotIndex + 1).toLowerCase();
+    }
+
+    /**
+     * 文件头 magic bytes 校验：扩展名可伪造，比对内容前若干字节与该扩展名的
+     * 已知文件头，不符抛 400。文本类（txt/csv/md）无固定文件头跳过校验。
+     * 读取是 {@code InputStream} 的顺序读取（流刚打开、后续落盘重新获取流），
+     * 不影响后续写文件。
+     *
+     * @param file      上传文件
+     * @param extension 小写扩展名
+     * @throws BusinessException 内容与扩展名不符抛 400
+     */
+    private void validateMagicBytes(MultipartFile file, String extension) {
+        List<byte[]> allowedHeaders = MAGIC_HEADERS.get(extension);
+        if (allowedHeaders == null || allowedHeaders.isEmpty()) {
+            return;
+        }
+        byte[] header;
+        try (var input = file.getInputStream()) {
+            header = input.readNBytes(8);
+        } catch (IOException e) {
+            throw new BusinessException(ApiResponseConstant.PARAM_INVALID.code(), "文件读取失败",
+                    "error.file.read");
+        }
+        for (byte[] magic : allowedHeaders) {
+            if (startsWith(header, magic)) {
+                return;
+            }
+        }
+        throw new BusinessException(ApiResponseConstant.PARAM_INVALID.code(),
+                "文件内容与扩展名不符", "error.file.magic");
+    }
+
+    /**
+     * 判断文件头字节序列是否以给定 magic 开头。
+     *
+     * @param header 文件头字节
+     * @param magic  期望的 magic bytes
+     * @return 匹配返回 {@code true}
+     */
+    private boolean startsWith(byte[] header, byte[] magic) {
+        if (header.length < magic.length) {
+            return false;
+        }
+        for (int i = 0; i < magic.length; i++) {
+            if (header[i] != magic[i]) {
+                return false;
+            }
+        }
+        return true;
     }
 }
