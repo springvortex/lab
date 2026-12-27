@@ -21,6 +21,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import com.zjc.demo.core.config.I18nConfig;
+import com.zjc.demo.system.converter.SysRoleConverterImpl;
+import com.zjc.demo.system.converter.SysUserConverterImpl;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
@@ -34,7 +36,7 @@ import org.springframework.test.web.servlet.MockMvc;
  *
  * @author jiancai.zhong
  */
-@Import(I18nConfig.class)
+@Import({I18nConfig.class, SysUserConverterImpl.class, SysRoleConverterImpl.class})
 @WebMvcTest(SysUserController.class)
 @DisplayName("SysUserController 接口切片")
 class SysUserControllerTest {
@@ -80,7 +82,7 @@ class SysUserControllerTest {
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.code").value(200))
                 .andExpect(jsonPath("$.data.username").value("admin"))
-                .andExpect(jsonPath("$.data.password").value(nullValue()));
+                .andExpect(jsonPath("$.data.password").doesNotExist());
     }
 
     @Test
@@ -143,7 +145,7 @@ class SysUserControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.total").value(1))
                 .andExpect(jsonPath("$.data.records[0].username").value("admin"))
-                .andExpect(jsonPath("$.data.records[0].password").value(nullValue()));
+                .andExpect(jsonPath("$.data.records[0].password").doesNotExist());
     }
 
     @Test

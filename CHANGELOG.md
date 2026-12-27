@@ -7,6 +7,11 @@
 
 ### 新增
 
+- **MapStruct 接入 + 最小字段暴露**：编译期 DTO/Entity 映射（`SysUserConverter`/`SysRoleConverter`，
+  零反射），`detail`/`page` 接口改出白名单 Vo——`password`、`lastLoginIp`、审计五件套
+  彻底移出接口契约（此前靠响应前手动置空）；入参改用 `toEntity`/`updateEntity`，
+  `password` 在 Converter 层 ignore、由 Controller 显式加密；
+  `create`/`update` 去掉 `BeanUtils.copyProperties`（运行时反射、同名即拷无白名单语义）
 - **接口消息国际化**：响应文案按 `Accept-Language` 头切换——`I18nConfig`（LocaleResolver +
   校验消息并进 Spring MessageSource）、`messages.properties`（中文兜底）与 `messages_en.properties`；
   异常 `message` 保留中文原文供日志/落库，`messageKey` 按请求语言解析响应；未登录按

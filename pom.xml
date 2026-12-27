@@ -49,6 +49,11 @@
         <postgresql.version>42.7.15</postgresql.version>
         <!-- FastExcel：EasyExcel 停更后的官方继任（原班人马维护），API 兼容 EasyExcel -->
         <fastexcel.version>1.2.0</fastexcel.version>
+        <!-- MapStruct：编译期 DTO/Entity 映射，白名单语义（Vo 未声明的字段永不外泄）；
+             1.6.3 是当前稳定线（1.6.4+ 阿里云镜像未同步） -->
+        <mapstruct.version>1.6.3</mapstruct.version>
+        <!-- Lombok 与 MapStruct 双处理器协作必须的桥接件 -->
+        <lombok-mapstruct-binding.version>0.2.0</lombok-mapstruct-binding.version>
     </properties>
 
     <dependencies>
@@ -76,6 +81,13 @@
             <groupId>org.projectlombok</groupId>
             <artifactId>lombok</artifactId>
             <optional>true</optional>
+        </dependency>
+
+        <!-- MapStruct：编译期生成 Converter 实现，配合 lombok-mapstruct-binding（见 compiler 配置） -->
+        <dependency>
+            <groupId>org.mapstruct</groupId>
+            <artifactId>mapstruct</artifactId>
+            <version>${mapstruct.version}</version>
         </dependency>
 
         <!-- RestClient，@HttpExchange 的运行底座 -->
@@ -261,9 +273,21 @@
                         </goals>
                         <configuration>
                             <annotationProcessorPaths>
+                                <!-- 顺序有讲究：Lombok 先生成 getter/setter，binding 协调两个处理器，
+                                     MapStruct 才能基于生成后的属性写映射，调换会产出空实现 -->
                                 <path>
                                     <groupId>org.projectlombok</groupId>
                                     <artifactId>lombok</artifactId>
+                                </path>
+                                <path>
+                                    <groupId>org.projectlombok</groupId>
+                                    <artifactId>lombok-mapstruct-binding</artifactId>
+                                    <version>${lombok-mapstruct-binding.version}</version>
+                                </path>
+                                <path>
+                                    <groupId>org.mapstruct</groupId>
+                                    <artifactId>mapstruct-processor</artifactId>
+                                    <version>${mapstruct.version}</version>
                                 </path>
                                 <path>
                                     <groupId>org.springframework.boot</groupId>

@@ -19,6 +19,7 @@ git clone -b release/v1.0.0 git@github.com:springvortex/lab.git
 | Flyway | 12.4.0 | 数据库迁移，**要引三个坐标**：`spring-boot-flyway`（Boot 4 把 Flyway 自动配置拆成了独立模块，缺了它启动时完全不跑迁移、零报错）、`flyway-core`、`flyway-database-postgresql`（Flyway 10 起各库支持被拆出，缺了报 `no database found for jdbc url`） |
 | MyBatis-Plus | 3.5.19 | 另有 `mybatis-plus-jsqlparser`——分页插件自 3.5.9 起被拆出，不引会编译不过 |
 | Sa-Token | 1.46.0 | 鉴权 + JWT（Mixin 模式，会话存 Redis）：`sa-token-spring-boot4-starter` + `sa-token-jwt` + `sa-token-redis-template`，装配见 `SaTokenAuthConfig` / `SaTokenDaoConfig` |
+| MapStruct | 1.6.3 | 编译期 DTO/Entity 映射（零反射），处理器顺序 lombok → lombok-mapstruct-binding → mapstruct-processor 见 pom |
 | Caffeine | — | 本地缓存（Boot 管理版本）：`@EnableCaching` + CaffeineCacheManager，见 `CacheConfig`；鉴权热路径的角色码查询已接入 |
 | FastExcel | 1.2.0 | Excel 导入导出（EasyExcel 停更后的官方继任，API 兼容），示例见用户导入导出接口 |
 | springdoc | 3.3.1 | Swagger UI，**大版本要跟 Boot 对齐**（2.x 对应 Boot 3，3.x 对应 Boot 4） |
@@ -223,6 +224,14 @@ key 约定见消息文件头注释：`error.<状态码>` 框架通用、`error.t
 
 **入参 DTO 不继承 `BaseEntity`。** 基类里的字段全由服务端掌管，暴露给前端就等于让客户端能改主键、
 伪造创建时间、甚至传 `deleted=1` 绕开逻辑删除。DTO 只收客户端真正该填的字段。
+
+**Entity 不直接出接口，出参一律走 MapStruct 白名单 Vo。** 每个模块写 `XxxConverter`
+（`@Mapper(componentModel = "spring")`，示例见 `system/converter/`），出参 `XxxVo` 只声明
+对外字段——Vo 没写的字段（password、lastLoginIp、审计五件套）编译期就进不了响应，
+Entity 新增字段也不会自动泄漏，这是 `BeanUtils.copyProperties` 给不了的白名单语义。
+`unmappedTargetPolicy = ERROR` 保证 Vo 字段漏写映射直接编译失败；密码明文转密文是业务规则，
+Converter 里 `password` 一律 `ignore`，由 Controller 调 `passwordEncoder` 显式赋值。
+切片测试（@WebMvcTest）要显式 `@Import` 生成的 `XxxConverterImpl`（切片不扫描 @Component）。
 
 **新增文档分组要同步排除清单。** `OpenApiConfig` 里每个业务分组都要在 `defaultApi()` 的
 `packagesToExclude` 里登记，否则接口会在两个分组里各出现一次。

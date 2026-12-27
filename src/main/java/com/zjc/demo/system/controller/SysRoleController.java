@@ -8,6 +8,8 @@ import com.zjc.demo.common.web.ApiResponse;
 import com.zjc.demo.common.web.PageResult;
 import com.zjc.demo.core.exception.BusinessException;
 import com.zjc.demo.system.dto.SysRoleDto;
+import com.zjc.demo.system.dto.SysRoleVo;
+import com.zjc.demo.system.converter.SysRoleConverter;
 import com.zjc.demo.system.entity.SysRole;
 import com.zjc.demo.system.security.RequiresPermission;
 import com.zjc.demo.system.service.SysRoleService;
@@ -48,6 +50,12 @@ public class SysRoleController {
 
     @Resource
     private SysUserRoleService sysUserRoleService;
+
+    /**
+     * Entity / 出参视图的编译期映射（MapStruct 白名单语义）。
+     */
+    @Resource
+    private SysRoleConverter sysRoleConverter;
 
     /**
      * 新建角色。角色码撞唯一索引时就地捕获转 409。
@@ -107,10 +115,12 @@ public class SysRoleController {
     @GetMapping("/api/sys/roles")
     @RequiresPermission(RolePermission.SYS_ROLE_MANAGE)
     @Operation(summary = "分页查询角色")
-    public ApiResponse<PageResult<SysRole>> page(@RequestParam(defaultValue = "1") @Min(1) long current,
-                                                 @RequestParam(defaultValue = "10") @Min(1) long size) {
+    public ApiResponse<PageResult<SysRoleVo>> page(@RequestParam(defaultValue = "1") @Min(1) long current,
+                                                   @RequestParam(defaultValue = "10") @Min(1) long size) {
         IPage<SysRole> page = sysRoleService.page(new Page<>(current, size));
-        return ApiResponse.success(PageResult.of(page));
+        Page<SysRoleVo> voPage = new Page<>(page.getCurrent(), page.getSize(), page.getTotal());
+        voPage.setRecords(sysRoleConverter.toVoList(page.getRecords()));
+        return ApiResponse.success(PageResult.of(voPage));
     }
 
     /**

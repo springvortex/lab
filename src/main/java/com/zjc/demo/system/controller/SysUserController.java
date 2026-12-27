@@ -23,7 +23,9 @@ import com.zjc.demo.system.dto.LoginVo;
 import com.zjc.demo.system.dto.SysUserDto;
 import com.zjc.demo.system.dto.SysUserExportRow;
 import com.zjc.demo.system.dto.SysUserImportRow;
+import com.zjc.demo.system.dto.SysUserVo;
 import com.zjc.demo.system.dto.UserImportResultVo;
+import com.zjc.demo.system.converter.SysUserConverter;
 import com.zjc.demo.system.entity.SysUser;
 import com.zjc.demo.system.security.RequiresPermission;
 import com.zjc.demo.system.service.LoginAttemptService;
@@ -45,7 +47,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
-import org.springframework.beans.BeanUtils;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -89,6 +90,12 @@ public class SysUserController {
     private LoginAttemptService loginAttemptService;
 
     /**
+     * DTO / Entity 编译期映射（MapStruct）：出参走白名单 Vo，审计与敏感字段不进契约。
+     */
+    @Resource
+    private SysUserConverter sysUserConverter;
+
+    /**
      * 新增用户，密码必填，BCrypt 密文落库。
      *
      * @param sysUserDto 入参
@@ -104,9 +111,8 @@ public class SysUserController {
         }
         validateDictFields(sysUserDto.getGender(), sysUserDto.getStatus());
 
-        SysUser user = new SysUser();
-        // 入参不含 id / deleted / 审计字段，这里拷不到服务端掌管的值
-        BeanUtils.copyProperties(sysUserDto, user);
+        // toEntity 不映射 password（明文转密文是业务规则），也不映射服务端掌管的列
+        SysUser user = sysUserConverter.toEntity(sysUserDto);
         user.setPassword(passwordEncoder.encode(sysUserDto.getPassword()));
         if (user.getStatus() == null) {
             user.setStatus(UserStatus.ENABLED.getValue());
@@ -126,14 +132,14 @@ public class SysUserController {
      * 查询用户详情。
      *
      * @param id 主键
-     * @return 用户信息，不含密码
+     * @return 用户白名单视图，密码 / 最近登录 IP / 审计字段不在契约里
      * @throws BusinessException 记录不存在抛 404
      */
     @GetMapping("/api/sys/users/{id}")
     @RequiresPermission(RolePermission.SYS_USER_QUERY)
     @Operation(summary = "查询用户详情")
-    public ApiResponse<SysUser> detail(@PathVariable Long id) {
-        return ApiResponse.success(withoutPassword(requireUser(id)));
+    public ApiResponse<SysUserVo> detail(@PathVariable Long id) {
+        return ApiResponse.success(sysUserConverter.toVo(requireUser(id)));
     }
 
     /**
@@ -149,14 +155,15 @@ public class SysUserController {
     @GetMapping("/api/sys/users")
     @RequiresPermission(RolePermission.SYS_USER_QUERY)
     @Operation(summary = "分页查询用户")
-    public ApiResponse<PageResult<SysUser>> page(@RequestParam(defaultValue = "1") @Min(1) long current,
-                                                 @RequestParam(defaultValue = "10") @Min(1) long size,
-                                                 @RequestParam(required = false) @Size(max = 64, message = "关键字不能超过 64 个字符") String keyword,
-                                                 @RequestParam(required = false) Integer status, @RequestParam(required = false) Long deptId) {
+    public ApiResponse<PageResult<SysUserVo>> page(@RequestParam(defaultValue = "1") @Min(1) long current,
+                                                   @RequestParam(defaultValue = "10") @Min(1) long size,
+                                                   @RequestParam(required = false) @Size(max = 64, message = "关键字不能超过 64 个字符") String keyword,
+                                                   @RequestParam(required = false) Integer status, @RequestParam(required = false) Long deptId) {
 
         IPage<SysUser> page = sysUserService.searchByCondition(new Page<>(current, size), keyword, status, deptId);
-        page.getRecords().forEach(user -> user.setPassword(null));
-        return ApiResponse.success(PageResult.of(page));
+        Page<SysUserVo> voPage = new Page<>(page.getCurrent(), page.getSize(), page.getTotal());
+        voPage.setRecords(sysUserConverter.toVoList(page.getRecords()));
+        return ApiResponse.success(PageResult.of(voPage));
     }
 
     /**
@@ -176,13 +183,10 @@ public class SysUserController {
     public ApiResponse<Boolean> update(@PathVariable Long id, @RequestBody @Valid SysUserDto sysUserDto) {
         SysUser existing = requireUser(id);
         validateDictFields(sysUserDto.getGender(), sysUserDto.getStatus());
-        String originalPassword = existing.getPassword();
 
-        // 入参覆盖不到 createBy / createTime，它们天然保持原样
-        BeanUtils.copyProperties(sysUserDto, existing);
-        if (!StringUtils.hasText(sysUserDto.getPassword())) {
-            existing.setPassword(originalPassword);
-        } else {
+        // updateEntity 不碰 password：留空表示不改，密文保持原样；非空明文在这里加密覆盖
+        sysUserConverter.updateEntity(sysUserDto, existing);
+        if (StringUtils.hasText(sysUserDto.getPassword())) {
             existing.setPassword(passwordEncoder.encode(sysUserDto.getPassword()));
         }
 
@@ -553,16 +557,5 @@ public class SysUserController {
         });
         row.setCreateTime(user.getCreateTime() != null ? formatter.format(user.getCreateTime()) : null);
         return row;
-    }
-
-    /**
-     * 剥离密码后再返回，密文也不该出现在接口契约里。
-     *
-     * @param user 用户实体
-     * @return 同一个对象，密码已置空
-     */
-    private SysUser withoutPassword(SysUser user) {
-        user.setPassword(null);
-        return user;
     }
 }
