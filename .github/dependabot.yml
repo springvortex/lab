@@ -1,0 +1,14 @@
+# 依赖漏洞与版本升级扫描：Dependabot 每周扫描 Maven 依赖与 GitHub Actions 版本，
+# 有安全公告或新版本时自动开 PR，合并前 CI 全量验证。与手动升级并存——
+# 手动升级走 pom 修改 + changelog，Dependabot 的 PR 直接 review 合并即可。
+version: 2
+updates:
+  - package-ecosystem: maven
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
