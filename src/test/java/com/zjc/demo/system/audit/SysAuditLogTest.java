@@ -83,7 +83,7 @@ class SysAuditLogTest {
                                 """))
                 .andExpect(status().isOk());
 
-        Map<String, Object> audit = awaitLatestAudit(targetId);
+        Map<String, Object> audit = awaitLatestAudit(targetId, "UPDATE");
         assertThat(audit.get("action")).isEqualTo("UPDATE");
         assertThat(audit.get("success")).isEqualTo(1);
         String beforeData = jsonAsString(audit.get("before_data"));
@@ -102,7 +102,7 @@ class SysAuditLogTest {
         String token = login("admin", "admin@2026");
         String newUserId = createViaApi(token, "audit-it-created", null, "13812345678");
 
-        Map<String, Object> audit = awaitLatestAudit(newUserId);
+        Map<String, Object> audit = awaitLatestAudit(newUserId, "CREATE");
         assertThat(audit.get("action")).isEqualTo("CREATE");
         assertThat(audit.get("success")).isEqualTo(1);
         String beforeData = jsonAsString(audit.get("before_data"));
@@ -127,7 +127,7 @@ class SysAuditLogTest {
                         .header("Authorization", viewerToken))
                 .andExpect(status().isForbidden());
 
-        Map<String, Object> audit = awaitLatestAudit(ADMIN_ID);
+        Map<String, Object> audit = awaitLatestAudit(ADMIN_ID, "UPDATE");
         assertThat(audit.get("action")).isEqualTo("UPDATE");
         assertThat(audit.get("success")).isEqualTo(0);
         assertThat((String) audit.get("error_message")).contains("sys:user:update");
@@ -195,11 +195,11 @@ class SysAuditLogTest {
      * @return 最新一条审计记录
      * @throws InterruptedException 轮询被中断
      */
-    private Map<String, Object> awaitLatestAudit(String objectId) throws InterruptedException {
+    private Map<String, Object> awaitLatestAudit(String objectId, String action) throws InterruptedException {
         for (int i = 0; i < 50; i++) {
             List<Map<String, Object>> rows = jdbc.queryForList(
-                    "SELECT * FROM sys_audit_log WHERE object_id = ? ORDER BY create_time DESC LIMIT 1",
-                    objectId);
+                    "SELECT * FROM sys_audit_log WHERE object_id = ? AND action = ? ORDER BY create_time DESC LIMIT 1",
+                    objectId, action);
             if (!rows.isEmpty()) {
                 return rows.get(0);
             }
