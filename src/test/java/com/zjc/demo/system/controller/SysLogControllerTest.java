@@ -11,6 +11,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.jayway.jsonpath.JsonPath;
 import com.zjc.demo.core.config.I18nConfig;
 import com.zjc.demo.system.converter.SysLogConverterImpl;
+import com.zjc.demo.system.converter.SysRoleConverterImpl;
 import com.zjc.demo.system.converter.SysUserConverterImpl;
 import com.zjc.demo.system.entity.SysApiLog;
 import com.zjc.demo.system.entity.SysErrorLog;
@@ -20,6 +21,10 @@ import com.zjc.demo.system.service.SysApiLogService;
 import com.zjc.demo.system.service.SysErrorLogService;
 import com.zjc.demo.system.service.SysUserRoleService;
 import com.zjc.demo.system.service.SysUserService;
+import com.zjc.demo.core.security.PasswordPolicy;
+import com.zjc.demo.system.service.impl.AuthServiceImpl;
+import com.zjc.demo.system.service.impl.SysUserImportExportServiceImpl;
+import com.zjc.demo.system.schedule.ScheduleConfig;
 import java.time.LocalDateTime;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -45,7 +50,9 @@ import org.springframework.test.web.servlet.MockMvc;
  * @author jiancai.zhong
  */
 @WebMvcTest({SysLogController.class, SysUserController.class})
-@Import({I18nConfig.class, SysLogConverterImpl.class, SysUserConverterImpl.class})
+@Import({I18nConfig.class, SysLogConverterImpl.class, SysUserConverterImpl.class,
+        SysRoleConverterImpl.class, AuthServiceImpl.class, SysUserImportExportServiceImpl.class,
+        PasswordPolicy.class, ScheduleConfig.class})
 @DisplayName("SysLogController 接口切片")
 class SysLogControllerTest {
 

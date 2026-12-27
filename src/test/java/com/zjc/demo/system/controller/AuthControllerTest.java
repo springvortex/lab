@@ -18,6 +18,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import com.zjc.demo.core.config.I18nConfig;
+import com.zjc.demo.system.converter.SysLogConverterImpl;
+import com.zjc.demo.core.security.PasswordPolicy;
+import com.zjc.demo.system.service.impl.AuthServiceImpl;
+import com.zjc.demo.system.service.impl.SysUserImportExportServiceImpl;
+import com.zjc.demo.system.schedule.ScheduleConfig;
 import com.zjc.demo.system.converter.SysRoleConverterImpl;
 import com.zjc.demo.system.converter.SysUserConverterImpl;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -36,7 +41,7 @@ import org.springframework.test.web.servlet.MockMvc;
  *
  * @author jiancai.zhong
  */
-@Import({I18nConfig.class, SysUserConverterImpl.class, SysRoleConverterImpl.class})
+@Import({I18nConfig.class, SysLogConverterImpl.class, SysUserConverterImpl.class, SysRoleConverterImpl.class, AuthServiceImpl.class, SysUserImportExportServiceImpl.class, PasswordPolicy.class, ScheduleConfig.class})
 @WebMvcTest({AuthController.class, SysUserController.class})
 @DisplayName("AuthController 接口切片")
 class AuthControllerTest {
