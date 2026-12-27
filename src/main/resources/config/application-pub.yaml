@@ -59,6 +59,12 @@ management:
 app:
   file:
     upload-dir: ${APP_FILE_UPLOAD_DIR:./data/uploads}
+  # 密码强度策略：设置/修改密码时生效（登录不受影响）。
+  # 档位 SIMPLE=仅长度；MEDIUM=字母+数字；STRONG=大写+小写+数字+特殊字符四类全要
+  security:
+    password-policy:
+      level: MEDIUM
+      min-length: 8
   # 定时清理过期日志（sys_api_log / sys_error_log）：每天凌晨 2 点分批物理删除，
   # 保留 180 天。多实例部署任务幂等安全（重复删同一批行只是竞争浪费）；
   # 引入其它不可重复执行的任务时建议接 ShedLock。关闭后改走 DBA 脚本治理。

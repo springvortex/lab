@@ -1,5 +1,6 @@
 package com.zjc.demo.system.schedule;
 
+import com.zjc.demo.core.security.PasswordPolicyProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.EnableScheduling;
@@ -16,6 +17,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
  */
 @Configuration
 @EnableScheduling
-@EnableConfigurationProperties(LogCleanupProperties.class)
+@EnableConfigurationProperties({LogCleanupProperties.class,
+        PasswordPolicyProperties.class})
 public class ScheduleConfig {
 }
