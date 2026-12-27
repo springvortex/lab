@@ -7,6 +7,11 @@
 
 ### 新增
 
+- **生产配置模板**：`application-prod.yaml` 补全——此前 compose 以 `prod` profile 启动但
+  文件只有 springdoc/jasypt 两项；现在 Swagger 关闭、Actuator 收敛到 health（详情不泄露）、
+  DB/Redis/JWT/Jasypt 全部环境变量注入且不给默认值（fail fast，缺失启动即失败），
+  覆盖 include 组合里 db/redis/sa 的开发默认值；README 部署章节补裸机部署与
+  Flyway baseline 说明
 - **MapStruct 接入 + 最小字段暴露**：编译期 DTO/Entity 映射（`SysUserConverter`/`SysRoleConverter`，
   零反射），`detail`/`page` 接口改出白名单 Vo——`password`、`lastLoginIp`、审计五件套
   彻底移出接口契约（此前靠响应前手动置空）；入参改用 `toEntity`/`updateEntity`，

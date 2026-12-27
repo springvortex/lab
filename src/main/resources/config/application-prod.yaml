@@ -1,12 +1,51 @@
-# 生产环境：关闭接口文档
+# 生产环境模板：docker-compose 与真实服务器共用，由部署环境注入敏感连接。
+# 激活方式见 docker-compose.yml 的 SPRING_PROFILES_ACTIVE（include 的基础组合之后激活，
+# 本文件的连接参数覆盖 db / redis / jasypt / sa 里的本地开发默认值）。
+#
+# fail fast 原则：连接与密钥类变量不给默认值，缺失会在启动时立即失败，
+# 避免拿着开发默认值连上生产资源的隐患。JWT_SECRET_KEY 至少 32 字符随机串。
+
 springdoc:
+  # 生产不暴露接口文档，actuator 端点也不进文档
   show-actuator: false
   api-docs:
     enabled: false
   swagger-ui:
     enabled: false
 
-# 生产密钥只从环境变量读，不落地明文
+spring:
+  datasource:
+    # 部署环境注入完整 JDBC 串（含 currentSchema 等参数），compose 与裸机一致
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+  data:
+    redis:
+      # 覆盖 redis profile 的 localhost 默认；Flyway 沿用 db profile 配置不在此重复
+      host: ${REDIS_HOST}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD}
+
 jasypt:
   encryptor:
+    # 生产密钥必须由密钥管理或 .env 注入，不给明文默认值
     password: ${JASYPT_ENCRYPTOR_PASSWORD}
+
+sa-token:
+  # 覆盖 sa.yaml 的 dev-only 默认密钥；至少 32 字符随机串
+  jwt-secret-key: ${JWT_SECRET_KEY}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # 生产只留健康检查，info / metrics 收敛
+        include: health
+  endpoint:
+    health:
+      # 健康详情不对外泄露（数据库、Redis 等组件状态只给探针结论）
+      show-details: never
+
+logging:
+  level:
+    root: info

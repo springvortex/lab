@@ -383,10 +383,15 @@ docker compose logs -f app       # 看启动日志
 docker compose down              # 停止；加 -v 连数据卷一起清
 ```
 
-app 以 prod profile 跑（Swagger 关闭），`DB_URL` 指向 compose 网络里的 db；
-Redis 以注释块预留（项目当前未接，fork 按需解开）。两个密钥的含义：
-`JWT_SECRET_KEY` 签发登录态（泄露等于任何人可伪造登录），`JASYPT_ENCRYPTOR_PASSWORD`
-解配置文件里的 `ENC()` 密文。
+app 以 prod profile 跑（Swagger 关闭、Actuator 只留 health、连接与密钥全部环境变量注入且
+不给默认值——缺了启动即失败，防止拿开发默认值连生产），`DB_URL` 指向 compose 网络里的 db。
+`application-prod.yaml` 是生产模板：裸机部署时 `export DB_URL=... DB_USERNAME=... DB_PASSWORD=...
+REDIS_HOST=... REDIS_PASSWORD=... JWT_SECRET_KEY=... JASYPT_ENCRYPTOR_PASSWORD=...` 后以
+`SPRING_PROFILES_ACTIVE=prod,redis` 启动即可。prod 连已有数据的库时，Flyway 需要执行
+`baseline` 把既有结构登记为基线，之后增量脚本照常管理。
+
+**两个密钥的含义**：`JWT_SECRET_KEY` 签发登录态（泄露等于任何人可伪造登录），
+`JASYPT_ENCRYPTOR_PASSWORD` 解配置文件里的 `ENC()` 密文。
 
 **单镜像方式**：
 
