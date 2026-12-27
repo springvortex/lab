@@ -44,6 +44,8 @@ public final class RolePermission {
     public static final String SYS_ROLE_MANAGE = "sys:role:manage";
     /** 用户角色分配 */
     public static final String SYS_USER_ROLE_ASSIGN = "sys:user:role:assign";
+    /** 日志查询（接口调用日志 / 报错日志的列表与详情） */
+    public static final String SYS_LOG_QUERY = "sys:log:query";
 
     /**
      * 普通角色 → 权限点集合。放行即生效，粒度到权限点；
