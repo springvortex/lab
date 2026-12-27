@@ -9,7 +9,7 @@ import org.springframework.util.StringUtils;
  * 当前登录用户上下文工具：对 StpUtil 的薄封装，统一异常口径。
  *
  * <p>
- * 无状态 JWT 模式下用户名存在 token extra（登录时写入，见 SaTokenAuthConfig），
+ * 用户名存在 token extra（登录时写入，见 SaTokenAuthConfig），
  * 读它不查库；任何方法都不抛登录异常——业务代码用 {@code isLogin()} 自行分支。
  *
  * @author jiancai.zhong

@@ -23,13 +23,14 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 认证相关接口：当前用户信息、登出、无状态续期。
+ * 认证相关接口：当前用户信息、登出、token 换发。
  *
  * <p>
- * 无状态 JWT 的能力边界（见 SaTokenAuthConfig）：服务端不存会话，无法强制作废旧 token、
- * 无法服务端续期。登出由前端丢弃 token 完成（本接口存在只为调用语义完整）；
- * 续期采用「换发」——携带旧 token 调 {@code /api/sys/renew}，校验通过后签发全新 JWT，
- * 前端在过期前滑动调用即可保持登录态（旧 token 在剩余有效期内依然可用，属无状态模式的固有边界）。
+ * 鉴权为 Sa-Token JWT Mixin 模式（见 SaTokenAuthConfig）：token 是 JWT（携带身份），
+ * 会话与 token 状态存 Redis。登出即删除当前会话，token 立即失效；换发采用
+ * 「注销旧会话 + 重签全新 JWT」——携带有效 token 调 {@code /api/sys/renew}，
+ * 旧 token 立即作废，前端在过期前滑动调用即可保持登录态；管理员可按账号踢下线
+ * （见 SysUserController 的 kick 接口）。
  *
  * @author jiancai.zhong
  */
