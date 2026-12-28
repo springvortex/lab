@@ -2,6 +2,7 @@ package com.zjc.demo.system.service.impl;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
+import com.zjc.demo.common.util.SqlLikeEscape;
 import com.zjc.demo.system.entity.SysUser;
 import com.zjc.demo.system.mapper.SysUserMapper;
 import com.zjc.demo.system.service.SysUserService;
@@ -38,18 +39,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
      */
     @Override
     public IPage<SysUser> searchByCondition(IPage<SysUser> page, String keyword, Integer status, Long deptId) {
-        return baseMapper.selectByCondition(page, escapeLike(keyword), status, deptId);
+        return baseMapper.selectByCondition(page, SqlLikeEscape.escape(keyword), status, deptId);
     }
 
-    /**
-     * 转义 LIKE / ILIKE 通配符，避免用户输入 {@code %} / {@code _} 触发全表模糊。
-     * XML 里配套 {@code ESCAPE '\'}。
-     *
-     * @param keyword 原始关键字
-     * @return 转义后的关键字，入参 {@code null} 原样返回
-     */
-    static String escapeLike(String keyword) {
-        return keyword == null ? null
-                : keyword.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
-    }
 }

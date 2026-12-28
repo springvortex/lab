@@ -17,7 +17,7 @@
         <where>
             <!-- 手写 SQL 不会自动加逻辑删除条件 -->
             deleted = 0
-            <!-- keyword 已由服务层转义通配符（SysUserServiceImpl#escapeLike），ESCAPE '\' 声明转义符 -->
+            <!-- keyword 已由服务层转义通配符（SqlLikeEscape#escape），ESCAPE '\' 声明转义符 -->
             <if test="keyword != null and keyword != ''">
                 AND (username ILIKE CONCAT('%', #{keyword}, '%') ESCAPE '\'
                 OR nickname ILIKE CONCAT('%', #{keyword}, '%') ESCAPE '\'
