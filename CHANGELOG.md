@@ -19,6 +19,10 @@
   模板被删时 params 保守置 null
 - **审计字段填充**：create_by / update_by 登录态自动填充，异步 / 定时线程无 Web 上下文留空
 - **i18n 补漏**：4 处硬编码校验消息占位符化并补齐三语
+- **接口日志敏感键**：打码清单补验证码类（code/verifyCode/emailCode/smsCode/captcha/otp/pin）
+  ——发验证码邮件的请求体不再把验证码明文写进 sys_api_log 与文件日志
+- **XFF 防伪造**：仅在直连方为内网 / 回环（可信代理）时采纳 X-Forwarded-For 首段，
+  公网直连伪造请求头无法再绕过 IP 限流或污染审计与日志
 
 ### 变更
 
@@ -28,7 +32,9 @@
   未登记角色仍无任何权限，fork 者按业务在 RolePermission 登记
 - **客户端 IP 收敛**：全仓 7 处取 IP 逻辑统一到 `CurrentUser.clientIp`（XFF 首段 → 直连地址，含 null 防御）
 - **本地 SMTP 联调**：compose 内置 Mailpit 收信容器（`http://localhost:8025` 看报文），
-  `MAIL_*` 环境变量与 `.env.example` 就绪；JASYPT 密钥补 `:?` 强制校验
+  `MAIL_*` 环境变量与 `.env.example` 就绪；SMTP 认证 / 隐式 SSL / STARTTLS 三个握手开关
+  环境变量化，Mailpit（明文无认证）与真实服务商（465 SSL / 587 STARTTLS）各自口径清晰；
+  JASYPT 密钥补 `:?` 强制校验
 - **CI**：JaCoCo 覆盖率报告（`mvn verify` 产出，CI 上传 artifact，不设强制阈值）+ Docker 镜像构建验证步骤
 
 ### 新增
