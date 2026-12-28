@@ -28,6 +28,10 @@ import org.springframework.data.redis.core.StringRedisTemplate;
  * {@code satoken:} 前缀，与业务缓存天然隔离，单实例 Redis 无需独立连接。
  *
  * <p>
+ * fail-fast：redis 语义下 Redis 装配缺失（模板 bean 不存在）直接抛错阻止启动，
+ * 不静默降级内存——多实例会话共享是安全底线；内存实现必须显式声明 dao-mode=memory。
+ *
+ * <p>
  * 测试开关：auto 系列 dao 在 {@code init(factory)} 时会把自身静态绑定到 SaManager，
  * 且绑定不随后续上下文关闭而解开——测试上下文若创建 Redis dao，关闭后的停止态
  * 连接工厂会毒化所有后续测试的登录链路。测试配置固定 {@code sa-token.dao-mode: memory}
@@ -59,8 +63,12 @@ public class SaTokenDaoConfig {
         }
         StringRedisTemplate template = templateProvider.getIfAvailable();
         if (template == null) {
-            // Redis 装配被排除的上下文（本地未起 Redis 的冒烟等）兜底内存，避免 NPE
-            return new SaTokenDaoDefaultImpl();
+            // Redis 语义（显式开关或默认）但装配缺失：fail-fast 而不是静默降级——
+            // 多实例部署下内存 dao 会导致会话互不相通（登录态/踢人失效），是安全隐患。
+            // 想用内存实现必须显式声明 sa-token.dao-mode=memory，语义清晰可检索。
+            throw new IllegalStateException("""
+                    Redis 装配缺失但 sa-token dao 语义是 redis：多实例下静默降级内存会导致会话不共享。\
+                    显式配置 sa-token.dao-mode=memory 或恢复 spring-boot-starter-data-redis 装配后重启。""");
         }
         SaTokenDaoForRedisTemplate dao = new SaTokenDaoForRedisTemplate();
         dao.init(template.getConnectionFactory());
