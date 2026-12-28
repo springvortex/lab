@@ -33,6 +33,12 @@ public class MailProperties {
     public static class Retry {
 
         /**
+         * 重试任务开关，默认 true；false 时不创建 MailRetryTask bean（改走人工重发）。
+         * 与 {@code MailRetryTask} 的 ConditionalOnProperty 同源。
+         */
+        private boolean enabled = true;
+
+        /**
          * 最大重试次数，默认 3。
          */
         private int maxRetries = 3;
@@ -49,5 +55,10 @@ public class MailProperties {
          * 单个附件上限（MB），默认 10。
          */
         private int maxSizeMb = 10;
+
+        /**
+         * 单封邮件附件总量上限（MB），默认 25——单个上限拦大文件，总量上限拦数量堆积。
+         */
+        private int maxTotalMb = 25;
     }
 }

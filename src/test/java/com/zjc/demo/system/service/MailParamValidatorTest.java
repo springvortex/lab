@@ -55,8 +55,8 @@ class MailParamValidatorTest {
     @DisplayName("required 参数缺失：返回缺失清单")
     void missingRequiredIsRejected() {
         String declared = jsonMapper.writeValueAsString(List.of(
-                new MailParamDef("username", "用户名", true),
-                new MailParamDef("code", "验证码", true)));
+                new MailParamDef("username", "用户名", true, false),
+                new MailParamDef("code", "验证码", true, false)));
         Map<String, Object> given = new HashMap<>();
         given.put("username", "x");
 
@@ -69,7 +69,7 @@ class MailParamValidatorTest {
     @DisplayName("传入未声明 key：返回多余清单")
     void unknownKeyIsRejected() {
         String declared = jsonMapper.writeValueAsString(List.of(
-                new MailParamDef("username", "用户名", true)));
+                new MailParamDef("username", "用户名", true, false)));
         Map<String, Object> given = new HashMap<>();
         given.put("username", "x");
         given.put("extra", 1);
@@ -83,8 +83,8 @@ class MailParamValidatorTest {
     @DisplayName("参数与声明完全一致：通过")
     void exactMatchPasses() {
         String declared = jsonMapper.writeValueAsString(List.of(
-                new MailParamDef("username", "用户名", true),
-                new MailParamDef("ref", "推荐码", false)));
+                new MailParamDef("username", "用户名", true, false),
+                new MailParamDef("ref", "推荐码", false, false)));
         Map<String, Object> given = new HashMap<>();
         given.put("username", "x");
         given.put("ref", "R1");

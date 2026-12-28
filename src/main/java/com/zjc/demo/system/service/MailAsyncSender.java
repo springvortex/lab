@@ -5,6 +5,7 @@ import com.zjc.demo.common.constant.system.MailStatus;
 import com.zjc.demo.system.config.MailConfig;
 import com.zjc.demo.system.config.MailProperties;
 import com.zjc.demo.system.dto.MailAttachmentRef;
+import com.zjc.demo.system.dto.MailParamDef;
 import com.zjc.demo.system.entity.SysMailRecord;
 import com.zjc.demo.system.entity.SysMailTemplate;
 import jakarta.mail.internet.MimeMessage;
@@ -59,6 +60,16 @@ public class MailAsyncSender {
      */
     private static final java.util.regex.Pattern BARE_INLINE =
             java.util.regex.Pattern.compile("(?<!\\[\\[)(?<!\\[\\()\\$\\{([^}]+)\\}");
+
+    /**
+     * subject 列长度上限（varchar(255)），渲染后快照超长截断。
+     */
+    private static final int SUBJECT_MAX_LENGTH = 255;
+
+    /**
+     * 敏感参数掩码占位。
+     */
+    private static final String MASK = "***";
 
     /**
      * 发送参数快照反序列化类型。
@@ -145,6 +156,9 @@ public class MailAsyncSender {
 
             Map<String, Object> variables = parseParams(record.getParams());
             String renderedSubject = render(textEngine, template.getSubject(), variables, false);
+            // 主题快照落列：模板原文限 255，但变量替换后可能变长，超列长会 SQL 500，防御性截断
+            record.setSubject(renderedSubject.length() > SUBJECT_MAX_LENGTH
+                    ? renderedSubject.substring(0, SUBJECT_MAX_LENGTH) : renderedSubject);
             String renderedContent = render(
                     MailContentType.HTML.getValue() == template.getContentType() ? htmlEngine : textEngine,
                     template.getContent(), variables,
@@ -167,7 +181,7 @@ public class MailAsyncSender {
             attachFiles(helper, record.getAttachments());
 
             mailSender.send(message);
-            markSent(record, start);
+            markSent(record, start, secretParamDefs(template));
             log.info("邮件发送成功: recordId={}, to={}, subject={}", recordId, record.getToEmails(),
                     renderedSubject);
         } catch (Exception e) {
@@ -270,17 +284,65 @@ public class MailAsyncSender {
     }
 
     /**
-     * 标记发送成功：状态 SENT，记录耗时与成功时间，清空失败原因。
+     * 标记发送成功：状态 SENT，记录耗时与成功时间，清空失败原因；
+     * params 快照里的 secret 参数同步掩码——终态数据不保留明文密钥，
+     * PENDING / FAILED 期间保留原值供重试渲染。
      *
-     * @param record 记录
-     * @param start  开始时间戳（毫秒）
+     * @param record  记录
+     * @param start   开始时间戳（毫秒）
+     * @param secrets 模板声明的敏感参数名集合
      */
-    private void markSent(SysMailRecord record, long start) {
+    private void markSent(SysMailRecord record, long start, List<MailParamDef> secrets) {
         record.setStatus(MailStatus.SENT.getValue());
         record.setFailReason(null);
         record.setSentTime(LocalDateTime.now());
         record.setCostMs((int) (System.currentTimeMillis() - start));
+        if (!secrets.isEmpty()) {
+            record.setParams(maskParams(record.getParams(), secrets));
+        }
         recordService.updateById(record);
+    }
+
+    /**
+     * 解析模板声明的敏感参数名：声明 JSON 脏数据降级为空集合（不阻断投递）。
+     *
+     * @param template 模板实体
+     * @return secret 参数名列表
+     */
+    private List<MailParamDef> secretParamDefs(SysMailTemplate template) {
+        if (!StringUtils.hasText(template.getParams())) {
+            return List.of();
+        }
+        try {
+            return jsonMapper.readValue(template.getParams(),
+                    new TypeReference<List<MailParamDef>>() {
+                    }).stream().filter(d -> Boolean.TRUE.equals(d.secret())).toList();
+        } catch (Exception e) {
+            log.warn("模板参数声明解析失败，secret 掩码跳过: templateCode={}", template.getTemplateCode(), e);
+            return List.of();
+        }
+    }
+
+    /**
+     * 掩码 params 快照中的敏感参数值：JSON 脏数据降级原样返回，不阻断状态落库。
+     *
+     * @param paramsJson params 快照 JSON
+     * @param secrets    敏感参数名列表
+     * @return 掩码后的 JSON 字符串
+     */
+    private String maskParams(String paramsJson, List<MailParamDef> secrets) {
+        try {
+            Map<String, Object> params = jsonMapper.readValue(paramsJson, PARAMS_MAP);
+            for (MailParamDef def : secrets) {
+                if (params.containsKey(def.name())) {
+                    params.put(def.name(), MASK);
+                }
+            }
+            return jsonMapper.writeValueAsString(params);
+        } catch (Exception e) {
+            log.warn("params 快照掩码失败，保留原值: {}", paramsJson, e);
+            return paramsJson;
+        }
     }
 
     /**

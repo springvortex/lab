@@ -83,7 +83,7 @@ class MailSendServiceTest {
         template.setContentType(1);
         template.setEnabled(1);
         template.setParams(new JsonMapper().writeValueAsString(List.of(
-                new com.zjc.demo.system.dto.MailParamDef("username", "用户名", true))));
+                new com.zjc.demo.system.dto.MailParamDef("username", "用户名", true, false))));
         return template;
     }
 

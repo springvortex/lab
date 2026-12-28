@@ -21,7 +21,8 @@ import org.springframework.stereotype.Component;
  * 超过后保持 FAILED 等人工处理）；PENDING 超时残留（应用重启丢了线程池里的任务，
  * 创建超过 10 分钟还是 PENDING 即视为残留）。只扫最近 7 天，避免无限重放旧数据。
  * 重试走 {@link MailSendService#requeue}，按记录里的参数快照回放渲染，与首次发送一致。
- * 多实例部署下 requeue 有状态前置检查（SENT 幂等跳过），重复触发最坏是多发一封，可接受。
+ * 多实例部署下 requeue 走状态 CAS（乐观锁）：重复触发只有一方能抢到状态迁移，
+ * 同一记录不会被重复投递。
  *
  * @author jiancai.zhong
  */

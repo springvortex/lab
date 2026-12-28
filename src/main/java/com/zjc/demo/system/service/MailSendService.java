@@ -115,14 +115,24 @@ public class MailSendService {
         if (record == null) {
             throw new BusinessException(ApiResponseConstant.NOT_FOUND);
         }
-        if (MailStatus.SENT.getValue() == record.getStatus()) {
+        Integer fromStatus = record.getStatus();
+        if (MailStatus.SENT.getValue() == fromStatus) {
+            // 已发送：幂等跳过
             return;
         }
-        record.setStatus(MailStatus.PENDING.getValue());
-        record.setRetryCount((record.getRetryCount() == null ? 0 : record.getRetryCount()) + 1);
-        record.setFailReason(null);
-        recordService.updateById(record);
-        asyncSender.deliver(record.getId());
+        // 状态 CAS（乐观锁）：只允许从读到的那一态迁移到 PENDING，谁更新成功谁投递——
+        // 多实例重试任务与人工重发并发触发时，输掉 CAS 的一方直接放弃，同一记录只会投一次
+        boolean won = recordService.lambdaUpdate()
+                .set(SysMailRecord::getStatus, MailStatus.PENDING.getValue())
+                .set(SysMailRecord::getFailReason, null)
+                .setSql("retry_count = COALESCE(retry_count, 0) + 1")
+                .eq(SysMailRecord::getId, recordId)
+                .eq(SysMailRecord::getStatus, fromStatus)
+                .update();
+        if (!won) {
+            return;
+        }
+        asyncSender.deliver(recordId);
     }
 
     /**
@@ -157,6 +167,8 @@ public class MailSendService {
             return List.of();
         }
         long maxBytes = properties.getAttachment().getMaxSizeMb() * 1024L * 1024L;
+        long maxTotalBytes = properties.getAttachment().getMaxTotalMb() * 1024L * 1024L;
+        long totalBytes = 0;
         Path base = Path.of(uploadDir).toAbsolutePath().normalize();
         List<MailAttachmentRef> refs = new ArrayList<>();
         for (String url : urls) {
@@ -180,6 +192,12 @@ public class MailSendService {
                 throw new BusinessException(ApiResponseConstant.PARAM_INVALID.code(),
                         "附件超过大小上限 " + properties.getAttachment().getMaxSizeMb() + "MB：" + url,
                         "error.mail.attachment.too-large", properties.getAttachment().getMaxSizeMb(), url);
+            }
+            totalBytes += size;
+            if (totalBytes > maxTotalBytes) {
+                throw new BusinessException(ApiResponseConstant.PARAM_INVALID.code(),
+                        "附件总量超过上限 " + properties.getAttachment().getMaxTotalMb() + "MB",
+                        "error.mail.attachment.total-too-large", properties.getAttachment().getMaxTotalMb());
             }
             refs.add(new MailAttachmentRef(target.getFileName().toString(), url, size));
         }

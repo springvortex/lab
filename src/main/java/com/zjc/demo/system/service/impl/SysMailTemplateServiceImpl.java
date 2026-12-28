@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
+import com.zjc.demo.common.constant.system.MailContentType;
 import com.zjc.demo.common.constant.web.ApiResponseConstant;
 import com.zjc.demo.core.exception.BusinessException;
 import com.zjc.demo.system.converter.SysMailTemplateConverter;
@@ -113,9 +114,27 @@ public class SysMailTemplateServiceImpl extends ServiceImpl<SysMailTemplateMappe
      * @param dto 入参
      * @return 新记录主键
      */
+    /**
+     * 正文类型校验：{@code MailContentType.isValid} 拒绝 0/1 之外的值——
+     * 字典取值在入口收敛，非法值 400 而不是静默落到渲染分支判断之外。
+     *
+     * @param dto 模板入参
+     * @return 校验通过的正文类型值
+     * @throws BusinessException 取值非法抛 400
+     */
+    private int requireValidContentType(MailTemplateDto dto) {
+        int contentType = dto.effectiveContentType();
+        if (!MailContentType.isValid(contentType)) {
+            throw new BusinessException(ApiResponseConstant.PARAM_INVALID.code(),
+                    "正文类型非法，可选：" + MailContentType.describeAll(),
+                    "error.mail.contentType.invalid");
+        }
+        return contentType;
+    }
+
     @Override
     public Long createFrom(MailTemplateDto dto) {
-        int contentType = dto.effectiveContentType();
+        int contentType = requireValidContentType(dto);
         SysMailTemplate entity = converter.toEntity(dto);
         entity.setContentType(contentType);
         entity.setParams(jsonMapper.writeValueAsString(dto.params() == null ? List.of() : dto.params()));
@@ -146,7 +165,7 @@ public class SysMailTemplateServiceImpl extends ServiceImpl<SysMailTemplateMappe
             throw new BusinessException(ApiResponseConstant.NOT_FOUND);
         }
         converter.updateEntity(dto, existing);
-        existing.setContentType(dto.effectiveContentType());
+        existing.setContentType(requireValidContentType(dto));
         existing.setParams(jsonMapper.writeValueAsString(dto.params() == null ? List.of() : dto.params()));
         try {
             if (!updateById(existing)) {

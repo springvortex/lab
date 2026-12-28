@@ -3,6 +3,8 @@ package com.zjc.demo.system.dto;
 import com.zjc.demo.common.constant.system.MailContentType;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
@@ -43,6 +45,8 @@ public record MailTemplateDto(
         List<@Valid MailParamDef> params,
 
         @Schema(description = "是否启用：0 停用 / 1 启用")
+        @Min(value = 0, message = "{validation.mail.enabled.invalid}")
+        @Max(value = 1, message = "{validation.mail.enabled.invalid}")
         Integer enabled,
 
         @Schema(description = "备注")
