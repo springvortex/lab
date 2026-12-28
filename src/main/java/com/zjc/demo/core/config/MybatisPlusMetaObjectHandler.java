@@ -66,6 +66,11 @@ public class MybatisPlusMetaObjectHandler implements MetaObjectHandler {
      * @return 登录用户主键，未登录或非 Web 线程返回 null
      */
     private Long currentUserId() {
+        // 先用 Spring 的请求上下文判空（零异常开销）：异步落库 / 定时任务高频写入，
+        // 每条都走 Sa-Token 的上下文异常 catch 路径是无谓开销
+        if (org.springframework.web.context.request.RequestContextHolder.getRequestAttributes() == null) {
+            return null;
+        }
         try {
             Object loginId = StpUtil.getLoginIdDefaultNull();
             if (loginId == null) {
