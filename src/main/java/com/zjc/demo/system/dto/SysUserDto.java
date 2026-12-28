@@ -30,8 +30,8 @@ public class SysUserDto implements Serializable {
     /**
      * 登录名，必填。
      */
-    @NotBlank(message = "登录名不能为空")
-    @Size(max = 64, message = "登录名不能超过 64 个字符")
+    @NotBlank(message = "{validation.username.blank}")
+    @Size(max = 64, message = "{validation.username.size}")
     private String username;
 
     /**

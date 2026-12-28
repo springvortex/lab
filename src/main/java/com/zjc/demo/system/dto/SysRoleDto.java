@@ -21,7 +21,7 @@ public record SysRoleDto(
         @Schema(description = "角色码，小写字母/数字/连字符", example = "auditor")
         @NotBlank(message = "{validation.role.code.blank}")
         @Size(max = 64, message = "{validation.role.code.size}")
-        @Pattern(regexp = "^[a-z0-9][a-z0-9-]*$", message = "角色码只能包含小写字母、数字与连字符")
+        @Pattern(regexp = "^[a-z0-9][a-z0-9-]*$", message = "{validation.role.code.pattern}")
         String code,
 
         @Schema(description = "角色名称")
