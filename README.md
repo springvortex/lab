@@ -454,9 +454,12 @@ REDIS_HOST=... REDIS_PASSWORD=... JWT_SECRET_KEY=... JASYPT_ENCRYPTOR_PASSWORD=.
 `JASYPT_ENCRYPTOR_PASSWORD` 解配置文件里的 `ENC()` 密文。
 
 **本地 SMTP 联调**：compose 内置 [Mailpit](https://github.com/axllent/mailpit) 收信容器——应用
-发出去的邮件全部落进它，浏览器打开 `http://localhost:8025` 就能看到报文原文（含 MIME 结构），
-`.env` 里的 `MAIL_*` 已预填指向它。想发真实外网邮箱：注释掉 compose 的 `mailpit` 服务，
-`MAIL_*` 改成服务商参数（465 SSL / 587 STARTTLS 开关见 `application-mail.yaml` 注释）。
+发出去的邮件全部落进它，浏览器打开 `http://localhost:8025` 就能看到报文原文（含 MIME 结构）。
+`.env` 里的 `MAIL_*` 已预填指向它，且 `MAIL_SMTP_AUTH / MAIL_SMTP_SSL / MAIL_SMTP_STARTTLS`
+三项默认 false——Mailpit 的 1025 是明文 SMTP 且无认证，照抄真实服务商的默认值（465 SSL + 认证）
+会握手失败，邮件全部 FAILED。想发真实外网邮箱：注释掉 compose 的 `mailpit` 服务，`.env` 里
+`MAIL_*` 改成服务商参数（465 SSL 保持 auth=true + ssl=true；587 STARTTLS 用 auth=true +
+ssl=false + starttls=true）。
 SMTP 未配置或连不上不影响启动与其他功能，邮件记录状态会是 FAILED 并进入重试。
 
 **单镜像方式**：

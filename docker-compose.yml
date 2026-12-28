@@ -37,6 +37,11 @@ services:
       MAIL_PORT: ${MAIL_PORT:-1025}
       MAIL_USERNAME: ${MAIL_USERNAME:-noreply@local.dev}
       MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      # Mailpit 1025 是明文 SMTP 且无认证：默认关闭认证/隐式 SSL/STARTTLS，
+      # 照抄 yaml 默认（465 SSL + auth）会握手失败，邮件全部 FAILED
+      MAIL_SMTP_AUTH: ${MAIL_SMTP_AUTH:-false}
+      MAIL_SMTP_SSL: ${MAIL_SMTP_SSL:-false}
+      MAIL_SMTP_STARTTLS: ${MAIL_SMTP_STARTTLS:-false}
     ports:
       - "${APP_HOST_PORT:-8000}:8000"
     volumes:

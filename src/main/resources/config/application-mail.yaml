@@ -11,9 +11,11 @@ spring:
     password: ${MAIL_PASSWORD:}
     default-encoding: UTF-8
     properties:
-      mail.smtp.auth: true
-      # 465 是隐式 SSL 端口；换 587 明文 STARTTLS 时改成 ssl.enable=false + starttls.enable=true
-      mail.smtp.ssl.enable: true
+      # 三个握手开关全部环境变量化：默认 465 隐式 SSL + 认证（真实服务商口径）。
+      # 本地 Mailpit（明文 SMTP、无认证）由 compose 默认传 false，照抄默认值连 1025 会 SMTPS 握手失败
+      mail.smtp.auth: ${MAIL_SMTP_AUTH:true}
+      mail.smtp.ssl.enable: ${MAIL_SMTP_SSL:true}
+      mail.smtp.starttls.enable: ${MAIL_SMTP_STARTTLS:false}
       mail.smtp.connectiontimeout: 5000
       mail.smtp.timeout: 10000
       mail.smtp.writetimeout: 10000
