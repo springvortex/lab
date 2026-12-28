@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableFieldInfo;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
+import com.zjc.demo.common.util.SqlLikeEscape;
 import com.zjc.demo.system.entity.SysApiLog;
 import com.zjc.demo.system.mapper.SysApiLogMapper;
 import com.zjc.demo.system.service.SysApiLogService;
@@ -33,8 +34,8 @@ public class SysApiLogServiceImpl extends ServiceImpl<SysApiLogMapper, SysApiLog
             LocalDateTime beginTime, LocalDateTime endTime) {
         LambdaQueryWrapper<SysApiLog> wrapper = new LambdaQueryWrapper<SysApiLog>()
                 .eq(StringUtils.hasText(traceId), SysApiLog::getTraceId, traceId)
-                .like(StringUtils.hasText(username), SysApiLog::getUsername, username)
-                .like(StringUtils.hasText(uriKeyword), SysApiLog::getRequestUri, uriKeyword)
+                .like(StringUtils.hasText(username), SysApiLog::getUsername, SqlLikeEscape.escape(username))
+                .like(StringUtils.hasText(uriKeyword), SysApiLog::getRequestUri, SqlLikeEscape.escape(uriKeyword))
                 .eq(httpStatus != null, SysApiLog::getHttpStatus, httpStatus)
                 .eq(success != null, SysApiLog::getSuccess, success)
                 .ge(beginTime != null, SysApiLog::getRequestTime, beginTime)

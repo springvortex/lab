@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
+import com.zjc.demo.common.util.SqlLikeEscape;
 import com.zjc.demo.common.constant.system.MailContentType;
 import com.zjc.demo.common.constant.web.ApiResponseConstant;
 import com.zjc.demo.core.exception.BusinessException;
@@ -102,8 +103,8 @@ public class SysMailTemplateServiceImpl extends ServiceImpl<SysMailTemplateMappe
     @Override
     public IPage<SysMailTemplate> searchByCondition(Page<SysMailTemplate> page, String keyword, Integer enabled) {
         return page(page, new LambdaQueryWrapper<SysMailTemplate>()
-                .and(StringUtils.hasText(keyword), w -> w.like(SysMailTemplate::getTemplateCode, keyword)
-                        .or().like(SysMailTemplate::getSubject, keyword))
+                .and(StringUtils.hasText(keyword), w -> w.like(SysMailTemplate::getTemplateCode, SqlLikeEscape.escape(keyword))
+                        .or().like(SysMailTemplate::getSubject, SqlLikeEscape.escape(keyword)))
                 .eq(enabled != null, SysMailTemplate::getEnabled, enabled)
                 .orderByDesc(SysMailTemplate::getCreateTime));
     }

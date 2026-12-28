@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableFieldInfo;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
+import com.zjc.demo.common.util.SqlLikeEscape;
 import com.zjc.demo.system.entity.SysErrorLog;
 import com.zjc.demo.system.mapper.SysErrorLogMapper;
 import com.zjc.demo.system.service.SysErrorLogService;
@@ -32,9 +33,9 @@ public class SysErrorLogServiceImpl extends ServiceImpl<SysErrorLogMapper, SysEr
             LocalDateTime beginTime, LocalDateTime endTime) {
         LambdaQueryWrapper<SysErrorLog> wrapper = new LambdaQueryWrapper<SysErrorLog>()
                 .eq(StringUtils.hasText(traceId), SysErrorLog::getTraceId, traceId)
-                .like(StringUtils.hasText(username), SysErrorLog::getUsername, username)
+                .like(StringUtils.hasText(username), SysErrorLog::getUsername, SqlLikeEscape.escape(username))
                 .eq(StringUtils.hasText(errorSource), SysErrorLog::getErrorSource, errorSource)
-                .like(StringUtils.hasText(keyword), SysErrorLog::getErrorMessage, keyword)
+                .like(StringUtils.hasText(keyword), SysErrorLog::getErrorMessage, SqlLikeEscape.escape(keyword))
                 .eq(httpStatus != null, SysErrorLog::getHttpStatus, httpStatus)
                 .ge(beginTime != null, SysErrorLog::getErrorTime, beginTime)
                 .le(endTime != null, SysErrorLog::getErrorTime, endTime)

@@ -3,6 +3,7 @@ package com.zjc.demo.system.service.impl;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
+import com.zjc.demo.common.util.SqlLikeEscape;
 import com.zjc.demo.core.audit.AuditAction;
 import com.zjc.demo.system.entity.SysAuditLog;
 import com.zjc.demo.system.mapper.SysAuditLogMapper;
@@ -25,7 +26,7 @@ public class SysAuditLogServiceImpl extends ServiceImpl<SysAuditLogMapper, SysAu
     public Page<SysAuditLog> searchByCondition(Page<SysAuditLog> page, String username, String objectType,
             AuditAction action, Integer success, LocalDateTime beginTime, LocalDateTime endTime) {
         LambdaQueryWrapper<SysAuditLog> wrapper = new LambdaQueryWrapper<SysAuditLog>()
-                .like(StringUtils.hasText(username), SysAuditLog::getUsername, username)
+                .like(StringUtils.hasText(username), SysAuditLog::getUsername, SqlLikeEscape.escape(username))
                 .eq(StringUtils.hasText(objectType), SysAuditLog::getObjectType, objectType)
                 .eq(action != null, SysAuditLog::getAction, action)
                 .eq(success != null, SysAuditLog::getSuccess, success)
