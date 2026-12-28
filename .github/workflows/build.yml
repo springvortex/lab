@@ -1,5 +1,5 @@
-# CI 三件事：编译、全量测试（集成用例用 Testcontainers 起一次性库，ubuntu 自带 Docker）、
-# javadoc 0 错 0 警告，与 README 自检清单一致。
+# CI 四件事：编译、全量测试 + JaCoCo 覆盖率报告（集成用例用 Testcontainers 起一次性库，
+# ubuntu 自带 Docker）、javadoc 0 错 0 警告、Docker 镜像构建验证（不推送），与 README 自检清单一致。
 name: build
 
 on:
@@ -25,8 +25,17 @@ jobs:
       - name: 编译
         run: mvn -B -ntp compile
 
-      - name: 测试（Testcontainers 一次性库）
-        run: mvn -B -ntp test
+      - name: 测试 + 覆盖率报告（Testcontainers 一次性库）
+        run: mvn -B -ntp verify
+
+      - name: 上传覆盖率报告
+        uses: actions/upload-artifact@v4
+        with:
+          name: jacoco-report
+          path: target/site/jacoco/
 
       - name: javadoc 校验
         run: mvn -B -ntp javadoc:javadoc -Ddoclint=all,-missing -Dmaven.javadoc.failOnWarnings=true
+
+      - name: 镜像构建验证（不推送，跳过测试——CI 已另行跑过）
+        run: docker build --build-arg SKIP_TESTS=true -t spring-vortex-demo:ci .

@@ -283,6 +283,29 @@
                 <artifactId>spring-boot-maven-plugin</artifactId>
             </plugin>
 
+        <!-- JaCoCo 覆盖率：verify 阶段产出报告（target/site/jacoco），CI 上传为构建产物；
+             不设强制阈值——脚手架不拿覆盖率卡人，fork 者自己决定要不要加 check 规则 -->
+        <plugin>
+            <groupId>org.jacoco</groupId>
+            <artifactId>jacoco-maven-plugin</artifactId>
+            <version>0.8.16</version>
+            <executions>
+                <execution>
+                    <id>prepare-agent</id>
+                    <goals>
+                        <goal>prepare-agent</goal>
+                    </goals>
+                </execution>
+                <execution>
+                    <id>report</id>
+                    <phase>verify</phase>
+                    <goals>
+                        <goal>report</goal>
+                    </goals>
+                </execution>
+            </executions>
+        </plugin>
+
             <!-- 显式声明注解处理器，Lombok 才会在编译期生效 -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
