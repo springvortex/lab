@@ -56,7 +56,7 @@ CREATE INDEX IF NOT EXISTS idx_mail_record_code_time ON sys_mail_record (templat
 
 COMMENT ON TABLE sys_mail_template IS '邮件模板：code 唯一，Thymeleaf 渲染 DB 字符串，params 声明参数契约';
 COMMENT ON COLUMN sys_mail_template.template_code IS '业务代码，如 WELCOME / VERIFY_CODE，未删除行唯一';
-COMMENT ON COLUMN sys_mail_template.subject IS '主题模板，支持 {param} 形式模板变量（Thymeleaf 渲染）';
+COMMENT ON COLUMN sys_mail_template.subject IS '主题模板，模板变量写法与渲染前的内联标记补全见 MailAsyncSender.BARE_INLINE';
 COMMENT ON COLUMN sys_mail_template.content IS '正文模板，Thymeleaf 语法，按 content_type 按 HTML 或纯文本发送';
 COMMENT ON COLUMN sys_mail_template.content_type IS '正文类型：0 纯文本 / 1 HTML';
 COMMENT ON COLUMN sys_mail_template.params IS '参数声明数组 [{"name":"username","desc":"用户名","required":true}]（jsonb）';
