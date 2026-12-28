@@ -60,6 +60,7 @@ public final class CurrentUser {
      * <p>
      * 全仓唯一的取 IP 实现：日志切面、审计切面、异常兜底、鉴权链路、Controller
      * 登录 IP 统一调用这里，口径只有一处；非 HTTP 调用（request 为 null）返回 null。
+     * XFF 仅在直连方为内网 / 回环（可信代理）时采纳，防伪造请求头绕过 IP 限流与污染审计。
      *
      * @param request 当前请求，可为 null
      * @return 客户端 IP，request 为 null 时返回 null
@@ -68,7 +69,30 @@ public final class CurrentUser {
         if (request == null) {
             return null;
         }
+        String remote = request.getRemoteAddr();
         String forwarded = request.getHeader("X-Forwarded-For");
-        return StringUtils.hasText(forwarded) ? forwarded.split(",")[0].trim() : request.getRemoteAddr();
+        // 只有直连方是内网/回环（真正的反向代理）才信任 XFF 首段；公网直连的 XFF 一律视为伪造，
+        // 否则伪造请求头就能绕过 IP 限流并污染审计与日志。覆盖 compose 网关与裸机 nginx 常见形态
+        if (StringUtils.hasText(forwarded) && isPrivateAddress(remote)) {
+            return forwarded.split(",")[0].trim();
+        }
+        return remote;
+    }
+
+    /**
+     * 直连地址是否为内网 / 回环 / 链路本地：决定 XFF 是否可信。
+     *
+     * @param ip 直连 IP
+     * @return 私有地址返回 true（可信代理）
+     */
+    private static boolean isPrivateAddress(String ip) {
+        try {
+            var addr = java.net.InetAddress.getByName(ip);
+            return addr.isLoopbackAddress() || addr.isSiteLocalAddress()
+                    || addr.isLinkLocalAddress() || addr.isAnyLocalAddress();
+        } catch (Exception e) {
+            // 解析失败按公网直连处理：不信 XFF，取直连地址
+            return false;
+        }
     }
 }
