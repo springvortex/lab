@@ -1,6 +1,7 @@
 package com.zjc.demo.core.aop;
 
 import cn.dev33.satoken.stp.StpUtil;
+import com.zjc.demo.core.security.CurrentUser;
 import com.zjc.demo.common.constant.web.TraceConstant;
 import com.zjc.demo.common.web.ApiResponse;
 import com.zjc.demo.core.config.SaTokenAuthConfig;
@@ -331,7 +332,7 @@ public class WebLogAspect {
                 httpStatus,
                 bizCode,
                 success,
-                clientIp(request),
+                CurrentUser.clientIp(request),
                 truncate(request.getHeader("User-Agent"), MAX_USER_AGENT_LENGTH),
                 costTime,
                 currentUserId(),
@@ -384,16 +385,6 @@ public class WebLogAspect {
         }
     }
 
-    /**
-     * 取客户端 IP：走网关时优先 X-Forwarded-For 的第一个值，否则取直连地址。
-     *
-     * @param request 当前请求
-     * @return 客户端 IP
-     */
-    private String clientIp(HttpServletRequest request) {
-        String forwarded = request.getHeader("X-Forwarded-For");
-        return StringUtils.hasText(forwarded) ? forwarded.split(",")[0].trim() : request.getRemoteAddr();
-    }
 
     /**
      * 从当前线程上下文获取请求，非 HTTP 调用返回 {@code null}。

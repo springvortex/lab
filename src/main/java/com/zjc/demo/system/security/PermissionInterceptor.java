@@ -138,7 +138,7 @@ public class PermissionInterceptor implements HandlerInterceptor {
                     "无权限执行该操作，需要权限点「" + permission + "」",
                     currentUserId(),
                     currentUsername(),
-                    clientIp(request),
+                    CurrentUser.clientIp(request),
                     request.getHeader("User-Agent"),
                     LocalDateTime.now()));
         } catch (Exception e) {
@@ -174,18 +174,6 @@ public class PermissionInterceptor implements HandlerInterceptor {
         }
     }
 
-    /**
-     * 客户端 IP：走网关时优先 X-Forwarded-For 第一个值。
-     *
-     * @param request 当前请求
-     * @return 客户端 IP
-     */
-    private String clientIp(HttpServletRequest request) {
-        String forwarded = request.getHeader("X-Forwarded-For");
-        return forwarded != null && !forwarded.isBlank()
-                ? forwarded.split(",")[0].trim()
-                : request.getRemoteAddr();
-    }
 
     /**
      * 判定角色合集是否命中权限点。

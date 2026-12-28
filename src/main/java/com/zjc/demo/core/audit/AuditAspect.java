@@ -1,6 +1,7 @@
 package com.zjc.demo.core.audit;
 
 import cn.dev33.satoken.stp.StpUtil;
+import com.zjc.demo.core.security.CurrentUser;
 import com.zjc.demo.common.constant.web.ApiResponseConstant;
 import com.zjc.demo.common.constant.web.TraceConstant;
 import com.zjc.demo.common.web.ApiResponse;
@@ -174,7 +175,7 @@ public class AuditAspect {
                 message,
                 currentUserId(),
                 currentUsername(),
-                clientIp(currentRequest()),
+                CurrentUser.clientIp(currentRequest()),
                 userAgent(currentRequest()),
                 LocalDateTime.now()));
     }
@@ -354,21 +355,6 @@ public class AuditAspect {
         return attrs != null ? attrs.getRequest() : null;
     }
 
-    /**
-     * 客户端 IP：走网关时优先 X-Forwarded-For 第一个值。
-     *
-     * @param request 当前请求
-     * @return 客户端 IP
-     */
-    private String clientIp(HttpServletRequest request) {
-        if (request == null) {
-            return null;
-        }
-        String forwarded = request.getHeader("X-Forwarded-For");
-        return forwarded != null && !forwarded.isBlank()
-                ? forwarded.split(",")[0].trim()
-                : request.getRemoteAddr();
-    }
 
     /**
      * 终端信息。

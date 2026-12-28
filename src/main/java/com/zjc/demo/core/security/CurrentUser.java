@@ -58,13 +58,16 @@ public final class CurrentUser {
      * 取客户端 IP：走网关时优先 X-Forwarded-For 的第一个值，否则取直连地址。
      *
      * <p>
-     * 与 SysUserController / GlobalExceptionHandler 的同名逻辑一致；三处本应收敛到这里，
-     * 限流切面与鉴权链路先用它，Controller 内的登录 IP 维持原样避免与已有测试的桩语义耦合。
+     * 全仓唯一的取 IP 实现：日志切面、审计切面、异常兜底、鉴权链路、Controller
+     * 登录 IP 统一调用这里，口径只有一处；非 HTTP 调用（request 为 null）返回 null。
      *
-     * @param request 当前请求
-     * @return 客户端 IP
+     * @param request 当前请求，可为 null
+     * @return 客户端 IP，request 为 null 时返回 null
      */
     public static String clientIp(HttpServletRequest request) {
+        if (request == null) {
+            return null;
+        }
         String forwarded = request.getHeader("X-Forwarded-For");
         return StringUtils.hasText(forwarded) ? forwarded.split(",")[0].trim() : request.getRemoteAddr();
     }
