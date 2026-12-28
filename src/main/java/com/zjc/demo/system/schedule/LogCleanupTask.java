@@ -1,6 +1,7 @@
 package com.zjc.demo.system.schedule;
 
 import com.zjc.demo.system.service.SysApiLogService;
+import com.zjc.demo.system.service.SysAuditLogService;
 import com.zjc.demo.system.service.SysErrorLogService;
 import java.time.LocalDateTime;
 import java.util.function.LongSupplier;
@@ -10,7 +11,8 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * 过期日志清理任务：物理删除 sys_api_log / sys_error_log 中超过保留期的记录。
+ * 过期日志清理任务：物理删除 sys_api_log / sys_error_log / sys_audit_log 中超过保留期的记录
+ * （审计日志保留期独立可配）。
  *
  * <p>
  * 清理走 Mapper 的原生 SQL（DELETE WHERE id IN (SELECT ... LIMIT n)）：
@@ -36,11 +38,14 @@ public class LogCleanupTask {
 
     private final SysErrorLogService sysErrorLogService;
 
-    public LogCleanupTask(LogCleanupProperties properties,
-            SysApiLogService sysApiLogService, SysErrorLogService sysErrorLogService) {
+    private final SysAuditLogService sysAuditLogService;
+
+    public LogCleanupTask(LogCleanupProperties properties, SysApiLogService sysApiLogService,
+            SysErrorLogService sysErrorLogService, SysAuditLogService sysAuditLogService) {
         this.properties = properties;
         this.sysApiLogService = sysApiLogService;
         this.sysErrorLogService = sysErrorLogService;
+        this.sysAuditLogService = sysAuditLogService;
     }
 
     /**
@@ -51,9 +56,12 @@ public class LogCleanupTask {
         LocalDateTime threshold = LocalDateTime.now().minusDays(properties.getRetentionDays());
         long apiDeleted = drainBatch(() -> sysApiLogService.deleteBefore(threshold, properties.getBatchSize()));
         long errorDeleted = drainBatch(() -> sysErrorLogService.deleteBefore(threshold, properties.getBatchSize()));
-        if (apiDeleted > 0 || errorDeleted > 0) {
-            log.info("过期日志清理完成: threshold={}, sys_api_log={}, sys_error_log={}",
-                    threshold, apiDeleted, errorDeleted);
+        // 审计日志保留期独立可配（合规要求可长于技术日志），阈值分开算
+        LocalDateTime auditThreshold = LocalDateTime.now().minusDays(properties.getAuditRetentionDays());
+        long auditDeleted = drainBatch(() -> sysAuditLogService.deleteBefore(auditThreshold, properties.getBatchSize()));
+        if (apiDeleted > 0 || errorDeleted > 0 || auditDeleted > 0) {
+            log.info("过期日志清理完成: threshold={}, sys_api_log={}, sys_error_log={}, auditThreshold={}, sys_audit_log={}",
+                    threshold, apiDeleted, errorDeleted, auditThreshold, auditDeleted);
         }
     }
 

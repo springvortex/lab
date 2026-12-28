@@ -18,6 +18,7 @@ import com.zjc.demo.system.entity.SysErrorLog;
 import com.zjc.demo.system.entity.SysUser;
 import com.zjc.demo.system.service.LoginAttemptService;
 import com.zjc.demo.system.service.SysApiLogService;
+import com.zjc.demo.system.service.SysAuditLogService;
 import com.zjc.demo.system.service.SysErrorLogService;
 import com.zjc.demo.system.service.SysUserRoleService;
 import com.zjc.demo.system.service.SysUserService;
@@ -64,6 +65,9 @@ class SysLogControllerTest {
 
     @MockitoBean
     private SysErrorLogService sysErrorLogService;
+
+    @MockitoBean
+    private SysAuditLogService sysAuditLogService;
 
     @MockitoBean
     private SysUserRoleService sysUserRoleService;

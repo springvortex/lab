@@ -25,6 +25,11 @@ public class LogCleanupProperties {
     private int retentionDays = 180;
 
     /**
+     * 操作审计日志独立保留天数（合规要求可长于技术日志）：不配置时与技术日志同 180 天。
+     */
+    private int auditRetentionDays = 180;
+
+    /**
      * 单批删除行数：分批 + 子查询删法，避免大事务长锁表。
      */
     private int batchSize = 1000;
@@ -43,6 +48,14 @@ public class LogCleanupProperties {
 
     public void setRetentionDays(int retentionDays) {
         this.retentionDays = retentionDays;
+    }
+
+    public int getAuditRetentionDays() {
+        return auditRetentionDays;
+    }
+
+    public void setAuditRetentionDays(int auditRetentionDays) {
+        this.auditRetentionDays = auditRetentionDays;
     }
 
     public int getBatchSize() {

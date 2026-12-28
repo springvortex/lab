@@ -1,8 +1,10 @@
 package com.zjc.demo.system.audit;
 
 import com.zjc.demo.core.audit.AuditSnapshotProvider;
+import com.zjc.demo.system.entity.SysMailTemplate;
 import com.zjc.demo.system.entity.SysRole;
 import com.zjc.demo.system.entity.SysUser;
+import com.zjc.demo.system.service.SysMailTemplateService;
 import com.zjc.demo.system.service.SysRoleService;
 import com.zjc.demo.system.service.SysUserService;
 import jakarta.annotation.Resource;
@@ -17,7 +19,9 @@ import tools.jackson.databind.json.JsonMapper;
  * 实体经 JsonMapper 转属性 Map 交由切面统一脱敏与 diff。
  *
  * <p>
- * 当前支持 SysUser / SysRole；新增可审计对象时在这里登记一个 case 即可。
+ * 当前支持 SysUser / SysRole / SysMailTemplate；新增可审计对象时在这里登记一个 case 即可。
+ * SysMailTemplate 快照剔除 content——正文长文本会撑大审计表且 diff 无业务价值，
+ * 审计关注的是 code / subject / params 契约 / enabled 等管理面变更。
  * 逻辑删除后的记录查询返回 {@code null}——恰好表达 DELETE 场景的 after 缺失。
  * password 等敏感键的剔除与手机号打码在切面统一做（脱敏口径只有一处），
  * 本实现返回原始字段。
@@ -27,7 +31,12 @@ import tools.jackson.databind.json.JsonMapper;
 @Component
 public class SysAuditSnapshotProvider implements AuditSnapshotProvider {
 
-    private static final Set<String> SUPPORTED_TYPES = Set.of("SysUser", "SysRole");
+    private static final Set<String> SUPPORTED_TYPES = Set.of("SysUser", "SysRole", "SysMailTemplate");
+
+    /**
+     * 邮件模板快照剔除的大字段：正文长文本不进审计表。
+     */
+    private static final String MAIL_CONTENT_KEY = "content";
 
     /**
      * Boot 自动配置的 JsonMapper：LocalDateTime 按全局日期格式序列化。
@@ -41,6 +50,9 @@ public class SysAuditSnapshotProvider implements AuditSnapshotProvider {
     @Resource
     private SysRoleService sysRoleService;
 
+    @Resource
+    private SysMailTemplateService sysMailTemplateService;
+
     @Override
     public Set<String> supportedObjectTypes() {
         return SUPPORTED_TYPES;
@@ -51,9 +63,17 @@ public class SysAuditSnapshotProvider implements AuditSnapshotProvider {
         Object entity = switch (objectType) {
             case "SysUser" -> sysUserService.getById(objectId);
             case "SysRole" -> sysRoleService.getById(objectId);
+            case "SysMailTemplate" -> sysMailTemplateService.getById(objectId);
             default -> null;
         };
-        return entity != null ? toMap(entity) : null;
+        if (entity == null) {
+            return null;
+        }
+        Map<String, Object> snapshot = toMap(entity);
+        if (entity instanceof SysMailTemplate) {
+            snapshot.remove(MAIL_CONTENT_KEY);
+        }
+        return snapshot;
     }
 
     /**

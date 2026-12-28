@@ -1,10 +1,14 @@
 package com.zjc.demo.system.converter;
 
+import com.zjc.demo.core.audit.AuditAction;
 import com.zjc.demo.system.dto.SysApiLogDetailVo;
 import com.zjc.demo.system.dto.SysApiLogVo;
+import com.zjc.demo.system.dto.SysAuditLogDetailVo;
+import com.zjc.demo.system.dto.SysAuditLogVo;
 import com.zjc.demo.system.dto.SysErrorLogDetailVo;
 import com.zjc.demo.system.dto.SysErrorLogVo;
 import com.zjc.demo.system.entity.SysApiLog;
+import com.zjc.demo.system.entity.SysAuditLog;
 import com.zjc.demo.system.entity.SysErrorLog;
 import java.util.List;
 import org.mapstruct.Mapper;
@@ -73,4 +77,29 @@ public interface SysLogConverter {
      * @return 详情视图
      */
     SysErrorLogDetailVo toErrorDetailVo(SysErrorLog entity);
+
+    /**
+     * 审计日志实体转列表视图（不含 before / after 大字段）。
+     * 动作枚举按 name() 落 String，出参无枚举耦合。
+     *
+     * @param entity 审计日志实体
+     * @return 列表视图
+     */
+    SysAuditLogVo toAuditVo(SysAuditLog entity);
+
+    /**
+     * 审计日志批量转列表视图（分页 records 用）。
+     *
+     * @param entities 审计日志实体列表
+     * @return 列表视图列表
+     */
+    List<SysAuditLogVo> toAuditVoList(List<SysAuditLog> entities);
+
+    /**
+     * 审计日志实体转详情视图（含 before / after 快照原文）。
+     *
+     * @param entity 审计日志实体
+     * @return 详情视图
+     */
+    SysAuditLogDetailVo toAuditDetailVo(SysAuditLog entity);
 }
