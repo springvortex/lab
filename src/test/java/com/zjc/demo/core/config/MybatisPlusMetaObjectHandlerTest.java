@@ -3,9 +3,13 @@ package com.zjc.demo.core.config;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.zjc.demo.system.entity.SysUser;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.apache.ibatis.reflection.SystemMetaObject;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -26,6 +30,16 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 class MybatisPlusMetaObjectHandlerTest {
 
     private final MybatisPlusMetaObjectHandler handler = new MybatisPlusMetaObjectHandler();
+
+    /**
+     * strictInsertFill 依赖 MP 的 TableInfo 元数据：纯单测没有 MyBatis 启动流程，
+     * 手工为 SysUser 注册元数据，否则 strictFill 直接 NPE。
+     */
+    @BeforeAll
+    static void initTableInfo() {
+        TableInfoHelper.initTableInfo(
+                new MapperBuilderAssistant(new MybatisConfiguration(), ""), SysUser.class);
+    }
 
     @AfterEach
     void cleanContext() {

@@ -39,6 +39,21 @@ class WebLogAspectTest {
         assertThat(WebLogAspect.maskSensitiveValues(json)).isEqualTo(json);
     }
 
+    /**
+     * 验证码类键（code/verifyCode/emailCode/smsCode）打码——发验证码邮件的请求体
+     * params 里的验证码不能明文进接口日志；宽泛的 code 连模板 code 一并打码是取舍。
+     */
+    @Test
+    @DisplayName("验证码类键（含宽泛的 code）整体替换为 ***")
+    void maskVerificationCodeKeys() {
+        String json = "{\"templateCode\":\"VERIFY_CODE\",\"params\":{\"code\":\"123456\","
+                + "\"verifyCode\":\"889900\",\"emailCode\":\"abc123\",\"smsCode\":\"654321\"}}";
+
+        assertThat(WebLogAspect.maskSensitiveValues(json))
+                .isEqualTo("{\"templateCode\":\"VERIFY_CODE\",\"params\":{\"code\":\"***\","
+                        + "\"verifyCode\":\"***\",\"emailCode\":\"***\",\"smsCode\":\"***\"}}");
+    }
+
     @Test
     @DisplayName("null 与空串原样返回")
     void nullAndEmptyUntouched() {
