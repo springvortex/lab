@@ -5,6 +5,32 @@
 
 ## [Unreleased]
 
+### 修复
+
+- **会话安全**：改密 / 禁用 / 锁定 / 删除用户后立即踢下线，旧 token 全部失效
+- **模板唯一索引**：改部分唯一索引 `(template_code) WHERE deleted = 0`，逻辑删除后同 code 可重建
+- **审计快照**：SysMailTemplate 登记进快照提供方（content 大字段剔除），邮件模板操作有 before/after diff
+- **参数类型错误 400**：路径 / 查询参数类型不匹配不再落兜底 500（三语消息）
+- **邮件投递可靠性**：渲染主题落 subject 快照列（超长截断防御）；记录详情对脏 JSON 降级 null 不再 500；
+  requeue 走状态 CAS 抢占——多实例重试任务与人工重发并发下同一记录只投一次
+- **发送入参边界**：收件人 / 附件数量与邮箱长度上限（按落库列宽反推，防超长 500），
+  附件新增总量上限（默认 25MB，可配）
+- **邮件 params 脱敏**：模板参数声明支持 secret 标记——渲染用原值，SENT 落库掩码，详情出口一律掩码；
+  模板被删时 params 保守置 null
+- **审计字段填充**：create_by / update_by 登录态自动填充，异步 / 定时线程无 Web 上下文留空
+- **i18n 补漏**：4 处硬编码校验消息占位符化并补齐三语
+
+### 变更
+
+- **Redis 装配缺失 fail-fast**：redis 语义下 Spring Data Redis 装配缺失直接启动失败，不再静默降级
+  内存（多实例会话共享是安全底线）；内存实现必须显式声明 `sa-token.dao-mode=memory`
+- **非 admin 角色权限**：内置 user 示例角色（只读查询 + 邮件发送），种子数据同步插入；
+  未登记角色仍无任何权限，fork 者按业务在 RolePermission 登记
+- **客户端 IP 收敛**：全仓 7 处取 IP 逻辑统一到 `CurrentUser.clientIp`（XFF 首段 → 直连地址，含 null 防御）
+- **本地 SMTP 联调**：compose 内置 Mailpit 收信容器（`http://localhost:8025` 看报文），
+  `MAIL_*` 环境变量与 `.env.example` 就绪；JASYPT 密钥补 `:?` 强制校验
+- **CI**：JaCoCo 覆盖率报告（`mvn verify` 产出，CI 上传 artifact，不设强制阈值）+ Docker 镜像构建验证步骤
+
 ### 新增
 
 - **电邮模块**：邮件模板存 DB（Thymeleaf `StringTemplateResolver` 渲染，code 唯一、

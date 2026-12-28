@@ -39,7 +39,7 @@ export JAVA_HOME=/path/to/jdk-25
 
 **第二步：数据库**
 
-最快的路子：`cp .env.example .env` 改掉两个密钥，然后 `docker compose up -d --build`，
+最快的路子：`cp .env.example .env` 改掉两个必填密钥，然后 `docker compose up -d --build`，
 PG 17 + 应用一键起（见第 10 节容器化），Flyway 自动建表。
 
 不想用 Docker 就指向已有库。默认配置指向本地库（见 `application-db.yaml`，需先建好
@@ -151,12 +151,23 @@ com.zjc.demo
 | POST | `/api/sys/roles` | 新建角色（`sys:role:manage`） |
 | DELETE | `/api/sys/roles/{id}` | 删除角色并级联解绑（`sys:role:manage`） |
 | GET | `/api/sys/roles` | 分页查询角色（`sys:role:manage`） |
+| POST | `/api/sys/mail/send` | 发送邮件（`sys:mail:send`；模板参数强校验、默认异步可选同步，同一用户 60 秒限 5 次） |
+| GET | `/api/sys/mail/records` | 分页查发送记录（`sys:mail:record:query`；templateCode / status / 收件人关键字） |
+| GET | `/api/sys/mail/records/{id}` | 记录详情：渲染主题、params 与附件快照（secret 参数出口掩码） |
+| POST | `/api/sys/mail/records/{id}/resend` | 失败重发（按快照回放渲染；状态 CAS 抢占，并发重发不重复投递） |
+| POST | `/api/sys/mail/templates` | 新建模板（`sys:mail:template:create`；params 声明含 secret 敏感标记） |
+| PUT | `/api/sys/mail/templates/{id}` | 修改模板（`sys:mail:template:update`） |
+| GET | `/api/sys/mail/templates/{id}` | 模板详情（`sys:mail:template:query`） |
+| GET | `/api/sys/mail/templates` | 分页查模板（`sys:mail:template:query`；keyword / enabled） |
+| DELETE | `/api/sys/mail/templates/{id}` | 删除模板（`sys:mail:template:delete`，逻辑删除；同 code 可重建） |
 | POST | `/api/files` | 上传文件（示例：扩展名白名单，2 秒防重复提交） |
 | GET | `/api/files/{yyyyMM}/{name}` | 下载文件（示例：路径穿越防护） |
 | GET | `/api/sys/logs/api` | 分页查接口调用日志（`sys:log:query`；traceId/用户/路径/状态码/时间区间，列表不含大字段） |
 | GET | `/api/sys/logs/api/{id}` | 接口日志详情：含脱敏后的请求头与出入参原文 |
 | GET | `/api/sys/logs/error` | 分页查报错日志（`sys:log:query`；来源/关键字/状态码/时间区间，列表不含堆栈） |
 | GET | `/api/sys/logs/error/{id}` | 报错日志详情：含堆栈、入参快照与主机信息 |
+| GET | `/api/sys/logs/audit` | 分页查操作审计（`sys:log:query`；对象类型/动作/成功与否/时间区间，列表不含 before/after） |
+| GET | `/api/sys/logs/audit/{id}` | 审计详情：含 before/after 快照原文（脱敏 JSON，模板正文大字段已剔除） |
 | GET | `/api/sys/dicts` | 列出全部字典类型 |
 | GET | `/api/sys/dicts/{type}` | 查字典项，如 `user-status` |
 | GET | `/api/jasypt/encrypt` | 生成密文（prod 环境接口不存在） |
@@ -287,10 +298,12 @@ Converter 里 `password` 一律 `ignore`，由 Controller 调 `passwordEncoder` 
 | `config/application-db.yaml` | 数据源、Hikari、MyBatis-Plus |
 | `config/application-jasypt.yaml` | 加密算法与前后缀 |
 | `config/application-sa.yaml` | Sa-Token：token 头名、有效期、JWT 密钥（生产用 `JWT_SECRET_KEY` 环境变量覆盖） |
+| `config/application-redis.yaml` | Redis 连接：Sa-Token 会话与限流计数共用（Boot4 alone 模块，会话存 Redis） |
+| `config/application-mail.yaml` | SMTP：全环境变量注入（`MAIL_*`），启动不连接；本地联调默认指向 Mailpit（见第 10 节） |
 | `config/application-{dev,test,prod}.yaml` | 环境差异项：接口文档开关、加密密钥 |
 
 优先级：后激活的 profile 覆盖先激活的——`include` 进来的在前、`active` 指定的在后
-（启动日志的激活顺序就是 `pub, cors, db, jasypt, sa, dev`），所以 dev / prod 能覆盖公共值。
+（启动日志的激活顺序就是 `pub, cors, db, jasypt, sa, redis, mail, dev`），所以 dev / prod 能覆盖公共值。
 已在真实配置下实测。
 
 几个常改的：
@@ -329,6 +342,7 @@ management.endpoints.web.exposure.include   # 默认 health,info,metrics
 | 纯单元 | `ApiResponseTest` | 不起 Spring，毫秒级 |
 | 切片 | `SysUserControllerTest`（`@WebMvcTest`） | 只装配 Controller + 全局异常处理器 + Sa-Token 拦截器，Service 用 `@MockitoBean` mock；受保护接口的用例先走真实登录换 token |
 | 集成 | `SysUserMapperTest`（`@SpringBootTest` + Testcontainers） | 一次性 PostgreSQL 容器，Flyway 用快照脚本自动初始化全库；本机没 Docker 整类自动跳过 |
+| 投递集成 | `MailAsyncSenderTest`（GreenMail） | 内嵌 SMTP 真实收信，验证 MIME 组装全链路（收件人/抄送/密送/附件/参数转义防注入/停用与 SMTP 故障路径），不依赖外部服务 |
 
 **测试上下文强制内存会话**：`src/test/resources/application.yaml` 里 `sa-token.dao-mode: memory`
 （本文件遮蔽主 application.yaml，profiles 也在此显式激活）。原因：Sa-Token 的 auto 系列 dao
@@ -337,7 +351,8 @@ management.endpoints.web.exposure.include   # 默认 health,info,metrics
 has been STOPPED`）。Redis 会话链路留给生产配置与启动冒烟验证。
 
 ```bash
-mvn test    # 全部测试不依赖外部库
+mvn test     # 全部测试不依赖外部库
+mvn verify   # 测试 + 打包，并产出 JaCoCo 覆盖率报告（target/site/jacoco/index.html）
 ```
 
 约定：
@@ -437,6 +452,12 @@ REDIS_HOST=... REDIS_PASSWORD=... JWT_SECRET_KEY=... JASYPT_ENCRYPTOR_PASSWORD=.
 
 **两个密钥的含义**：`JWT_SECRET_KEY` 签发登录态（泄露等于任何人可伪造登录），
 `JASYPT_ENCRYPTOR_PASSWORD` 解配置文件里的 `ENC()` 密文。
+
+**本地 SMTP 联调**：compose 内置 [Mailpit](https://github.com/axllent/mailpit) 收信容器——应用
+发出去的邮件全部落进它，浏览器打开 `http://localhost:8025` 就能看到报文原文（含 MIME 结构），
+`.env` 里的 `MAIL_*` 已预填指向它。想发真实外网邮箱：注释掉 compose 的 `mailpit` 服务，
+`MAIL_*` 改成服务商参数（465 SSL / 587 STARTTLS 开关见 `application-mail.yaml` 注释）。
+SMTP 未配置或连不上不影响启动与其他功能，邮件记录状态会是 FAILED 并进入重试。
 
 **单镜像方式**：
 
