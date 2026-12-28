@@ -102,11 +102,14 @@ public class WebLogAspect {
      */
     private static final String NULL_VALUE = "null";
     /**
-     * 需要整体打码的敏感字段名，命中即把值替换为 ***。key 不区分大小写
+     * 需要整体打码的敏感字段名，命中即把值替换为 ***。key 不区分大小写。
+     * code 一类验证码键刻意宽泛（模板 code / 字典 code 同名也会被打码）：
+     * 打码过度只是排障麻烦，验证码明文进接口日志是真泄露
      */
     private static final Pattern SENSITIVE_JSON_KEY = Pattern.compile(
             "(\"(?:password|passwd|pwd|phone|mobile|idCard|idNo|bankCard|cvv|secret|token"
-                    + "|accessToken|authorization|cookie)\"\\s*:\\s*\")[^\"]*(\")",
+                    + "|accessToken|authorization|cookie|code|verifyCode|emailCode|smsCode"
+                    + "|captcha|otp|pin)\"\\s*:\\s*\")[^\"]*(\")",
             Pattern.CASE_INSENSITIVE);
     /**
      * 敏感值打码后的占位符
