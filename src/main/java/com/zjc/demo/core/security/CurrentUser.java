@@ -60,7 +60,8 @@ public final class CurrentUser {
      * <p>
      * 全仓唯一的取 IP 实现：日志切面、审计切面、异常兜底、鉴权链路、Controller
      * 登录 IP 统一调用这里，口径只有一处；非 HTTP 调用（request 为 null）返回 null。
-     * XFF 仅在直连方为内网 / 回环（可信代理）时采纳，防伪造请求头绕过 IP 限流与污染审计。
+     * XFF 仅在直连方为内网 / 回环（可信代理）时采纳且取最右一段（追加语义下不可伪造），
+     * 防伪造请求头绕过 IP 限流与污染审计。
      *
      * @param request 当前请求，可为 null
      * @return 客户端 IP，request 为 null 时返回 null
@@ -71,10 +72,13 @@ public final class CurrentUser {
         }
         String remote = request.getRemoteAddr();
         String forwarded = request.getHeader("X-Forwarded-For");
-        // 只有直连方是内网/回环（真正的反向代理）才信任 XFF 首段；公网直连的 XFF 一律视为伪造，
-        // 否则伪造请求头就能绕过 IP 限流并污染审计与日志。覆盖 compose 网关与裸机 nginx 常见形态
+        // 只有直连方是内网/回环（真正的反向代理）才信任 XFF，且取最右一段——
+        // nginx 默认 proxy_add_x_forwarded_for 是“保留原值再追加”，客户端自带的
+        // 伪造段排在左侧，最右一段是可信代理最近一跳写入的，攻击者无法控制；
+        // 多级代理下最右是上一级代理地址（保守但不可伪造）。公网直连一律取 remoteAddr
         if (StringUtils.hasText(forwarded) && isPrivateAddress(remote)) {
-            return forwarded.split(",")[0].trim();
+            String[] segments = forwarded.split(",");
+            return segments[segments.length - 1].trim();
         }
         return remote;
     }

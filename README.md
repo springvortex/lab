@@ -454,6 +454,11 @@ REDIS_HOST=... REDIS_PASSWORD=... JWT_SECRET_KEY=... JASYPT_ENCRYPTOR_PASSWORD=.
 `JWT_SECRET_KEY` 签发登录态（泄露等于任何人可伪造登录）；`JASYPT_ENCRYPTOR_PASSWORD`
 解配置文件里的 `ENC()` 密文。
 
+**反代部署与客户端 IP**：应用只在直连方是内网 / 回环地址时才信任 `X-Forwarded-For`，且取
+**最右一段**（nginx 默认 `proxy_add_x_forwarded_for` 是"保留原值再追加"，客户端伪造的段排在
+左侧）。两级防线：代码取最右段（不可伪造）+ 建议 nginx 用覆盖模式
+`proxy_set_header X-Forwarded-For $remote_addr;`，双保险下日志与审计里的 IP 才可信。
+
 **本地 SMTP 联调**：compose 内置 [Mailpit](https://github.com/axllent/mailpit) 收信容器——应用
 发出去的邮件全部落进它，浏览器打开 `http://localhost:8025` 就能看到报文原文（含 MIME 结构）。
 `.env` 里的 `MAIL_*` 已预填指向它，且 `MAIL_SMTP_AUTH / MAIL_SMTP_SSL / MAIL_SMTP_STARTTLS`
