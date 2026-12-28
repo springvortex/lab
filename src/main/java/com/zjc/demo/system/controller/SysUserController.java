@@ -4,6 +4,7 @@ import cn.dev33.satoken.exception.NotLoginException;
 import cn.dev33.satoken.stp.StpUtil;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.zjc.demo.core.security.CurrentUser;
 import com.zjc.demo.common.constant.system.Gender;
 import com.zjc.demo.common.constant.system.RolePermission;
 import com.zjc.demo.common.constant.system.UserStatus;
@@ -92,7 +93,7 @@ public class SysUserController {
     @PostMapping("/api/sys/login")
     @Operation(summary = "登录")
     public ApiResponse<LoginVo> login(@RequestBody @Valid LoginDto loginDto, HttpServletRequest request) {
-        return ApiResponse.success(authService.login(loginDto, clientIp(request)));
+        return ApiResponse.success(authService.login(loginDto, CurrentUser.clientIp(request)));
     }
 
     /**
@@ -158,7 +159,7 @@ public class SysUserController {
     @Operation(summary = "分页查询用户")
     public ApiResponse<PageResult<SysUserVo>> page(@RequestParam(defaultValue = "1") @Min(1) long current,
                                                    @RequestParam(defaultValue = "10") @Min(1) long size,
-                                                   @RequestParam(required = false) @Size(max = 64, message = "关键字不能超过 64 个字符") String keyword,
+                                                   @RequestParam(required = false) @Size(max = 64, message = "{validation.user.keyword.size}") String keyword,
                                                    @RequestParam(required = false) Integer status, @RequestParam(required = false) Long deptId) {
 
         IPage<SysUser> page = sysUserService.searchByCondition(new Page<>(current, size), keyword, status, deptId);
@@ -201,6 +202,9 @@ public class SysUserController {
             throw new BusinessException(ApiResponseConstant.CONFLICT.code(),
                     "登录名「" + sysUserDto.getUsername() + "」已存在");
         }
+        if (StringUtils.hasText(sysUserDto.getPassword())) {
+            kickSilently(id);
+        }
         return ApiResponse.success(Boolean.TRUE);
     }
 
@@ -227,6 +231,10 @@ public class SysUserController {
         if (!sysUserService.updateById(existing)) {
             throw new BusinessException(ApiResponseConstant.CONFLICT);
         }
+        if (status != UserStatus.ENABLED.getValue()) {
+            // 禁用 / 锁定立即生效：已登录会话全部失效，不踢则状态形同虚设
+            kickSilently(id);
+        }
         return ApiResponse.success(Boolean.TRUE);
     }
 
@@ -243,7 +251,11 @@ public class SysUserController {
     @Operation(summary = "删除用户（逻辑删除）")
     public ApiResponse<Boolean> delete(@PathVariable Long id) {
         requireUser(id);
-        return ApiResponse.success(sysUserService.removeById(id));
+        Boolean removed = sysUserService.removeById(id);
+        if (Boolean.TRUE.equals(removed)) {
+            kickSilently(id);
+        }
+        return ApiResponse.success(removed);
     }
 
     /**
@@ -326,15 +338,20 @@ public class SysUserController {
         }
     }
 
+
     /**
-     * 取客户端 IP：走网关时优先 X-Forwarded-For 的第一个值，否则取直连地址。
+     * 幂等踢下线：写操作（改密 / 禁用 / 锁定 / 删除）后让目标账号全部登录端立即失效。
+     * 账号本就不在线时静默跳过——与 kick 接口的幂等语义一致，但不产生响应文案。
      *
-     * @param request 当前请求
-     * @return 客户端 IP
+     * @param id 目标用户主键
      */
-    private String clientIp(HttpServletRequest request) {
-        String forwarded = request.getHeader("X-Forwarded-For");
-        return StringUtils.hasText(forwarded) ? forwarded.split(",")[0].trim() : request.getRemoteAddr();
+    private void kickSilently(Long id) {
+        try {
+            StpUtil.kickout(id);
+            log.info("写操作后已踢下线: userId={}", id);
+        } catch (NotLoginException e) {
+            // 无在线会话：预期路径，静默跳过
+        }
     }
 
     /**
