@@ -23,6 +23,11 @@
   ——发验证码邮件的请求体不再把验证码明文写进 sys_api_log 与文件日志
 - **XFF 防伪造**：仅在直连方为内网 / 回环（可信代理）时采纳 X-Forwarded-For 首段，
   公网直连伪造请求头无法再绕过 IP 限流或污染审计与日志
+- **种子迁移撞 ID**：user 角色种子 id 与 V20261226.1 的 sys_user_role 跨表撞值，
+  换用未占用的雪花号；conflict target 改 `ON CONFLICT (code) WHERE deleted = 0`
+  （谓词形态匹配部分唯一索引）——库里已有同 code 角色时幂等跳过而不是迁移失败
+- **LIKE 通配符转义**：全仓 8 处模糊查询（日志/审计/邮件的关键字与收件人）
+  统一走 SqlLikeEscape 转义 `%` / `_` / `\`，搜索 `100%` 不再命中所有行
 
 ### 变更
 
@@ -36,6 +41,8 @@
   环境变量化，Mailpit（明文无认证）与真实服务商（465 SSL / 587 STARTTLS）各自口径清晰；
   JASYPT 密钥补 `:?` 强制校验
 - **CI**：JaCoCo 覆盖率报告（`mvn verify` 产出，CI 上传 artifact，不设强制阈值）+ Docker 镜像构建验证步骤
+- **填充器热路径优化**：create_by/update_by 填充先用 Spring 请求上下文判空再调 Sa-Token，
+  异步落库 / 定时任务的高频写入不再逐条走上下文异常 catch 路径
 
 ### 新增
 

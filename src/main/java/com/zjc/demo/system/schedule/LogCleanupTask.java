@@ -49,7 +49,7 @@ public class LogCleanupTask {
     }
 
     /**
-     * 定时入口：按保留天数清两张日志表，批次循环到清空为止。
+     * 定时入口：按保留天数清三张日志表（审计表阈值独立可配），批次循环到清空为止。
      */
     @Scheduled(cron = "${app.log.cleanup.cron:0 0 2 * * ?}")
     public void cleanupExpiredLogs() {

@@ -450,8 +450,9 @@ REDIS_HOST=... REDIS_PASSWORD=... JWT_SECRET_KEY=... JASYPT_ENCRYPTOR_PASSWORD=.
 `SPRING_PROFILES_ACTIVE=prod,redis` 启动即可。prod 连已有数据的库时，Flyway 需要执行
 `baseline` 把既有结构登记为基线，之后增量脚本照常管理。
 
-**两个密钥的含义**：`JWT_SECRET_KEY` 签发登录态（泄露等于任何人可伪造登录），
-`JASYPT_ENCRYPTOR_PASSWORD` 解配置文件里的 `ENC()` 密文。
+**三个必填项的含义**：`REDIS_PASSWORD` 隔离 Redis（会话与缓存都在里面，弱密码等于会话可被窃取）；
+`JWT_SECRET_KEY` 签发登录态（泄露等于任何人可伪造登录）；`JASYPT_ENCRYPTOR_PASSWORD`
+解配置文件里的 `ENC()` 密文。
 
 **本地 SMTP 联调**：compose 内置 [Mailpit](https://github.com/axllent/mailpit) 收信容器——应用
 发出去的邮件全部落进它，浏览器打开 `http://localhost:8025` 就能看到报文原文（含 MIME 结构）。
