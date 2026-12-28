@@ -62,8 +62,14 @@ public final class RolePermission {
     /**
      * 普通角色 → 权限点集合。放行即生效，粒度到权限点；
      * 角色码必须与 sys_role.code 一致。
+     *
+     * <p>
+     * {@code user} 为内置示例角色（种子数据同步插入）：只读查询 + 邮件发送，
+     * 不含任何写操作权限——fork 者按业务给自建角色在这里登记，未登记角色无任何权限。
      */
-    private static final Map<String, List<String>> ROLE_PERMISSIONS = Map.of();
+    private static final Map<String, List<String>> ROLE_PERMISSIONS = Map.of(
+            "user", List.of(SYS_USER_QUERY, SYS_LOG_QUERY,
+                    SYS_MAIL_TEMPLATE_QUERY, SYS_MAIL_RECORD_QUERY, SYS_MAIL_SEND));
 
     /**
      * 解析角色对应的权限点合集：{@value #ADMIN} 返回 {@code *}（全放行），
