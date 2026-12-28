@@ -1,4 +1,4 @@
-# 一键起本地环境：cp .env.example .env（改掉两个密钥）→ docker compose up -d --build
+# 一键起本地环境：cp .env.example .env（改掉必填密钥）→ docker compose up -d --build
 # 应用内 Flyway 会自动建表 + 初始化数据，无需手工导库。
 services:
   db:
@@ -21,7 +21,7 @@ services:
   app:
     build: .
     container_name: vortex-app
-    # 两个密钥强制必填：忘配会在 compose 启动时直接报错，而不是带着不安全默认值跑起来
+    # 三个密钥/凭据强制必填：忘配会在 compose 启动时直接报错，而不是带着不安全默认值跑起来
     environment:
       SPRING_PROFILES_ACTIVE: prod,redis
       DB_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-vortex}?currentSchema=public&ApplicationName=SpringVortexDemo&reWriteBatchedInserts=true
@@ -31,7 +31,12 @@ services:
       REDIS_PORT: 6379
       REDIS_PASSWORD: ${REDIS_PASSWORD:?请在 .env 中配置 REDIS_PASSWORD}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:?请在 .env 中配置 JWT_SECRET_KEY（至少 32 字符）}
-      JASYPT_ENCRYPTOR_PASSWORD: ${JASYPT_ENCRYPTOR_PASSWORD}
+      JASYPT_ENCRYPTOR_PASSWORD: ${JASYPT_ENCRYPTOR_PASSWORD:?请在 .env 中配置 JASYPT_ENCRYPTOR_PASSWORD}
+      # SMTP 指向本地 Mailpit 收信联调（见 .env.example 的 MAIL 段），换真实 SMTP 改 .env 即可
+      MAIL_HOST: ${MAIL_HOST:-mailpit}
+      MAIL_PORT: ${MAIL_PORT:-1025}
+      MAIL_USERNAME: ${MAIL_USERNAME:-noreply@local.dev}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
     ports:
       - "${APP_HOST_PORT:-8000}:8000"
     volumes:
@@ -57,6 +62,15 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  # 本地 SMTP 收信联调：应用发的邮件全部落进 Mailpit，浏览器 http://localhost:8025 看信
+  # 换真实 SMTP 服务商时注释掉本服务，.env 里改 MAIL_* 指向服务商即可
+  mailpit:
+    image: axllent/mailpit:v1.24
+    container_name: vortex-mailpit
+    ports:
+      - "${MAILPIT_UI_HOST_PORT:-8025}:8025"
+      - "1025:1025"
 
 volumes:
   vortex-pgdata:
