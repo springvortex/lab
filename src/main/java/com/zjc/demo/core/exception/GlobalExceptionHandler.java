@@ -2,6 +2,7 @@ package com.zjc.demo.core.exception;
 
 import cn.dev33.satoken.exception.NotLoginException;
 import cn.dev33.satoken.stp.StpUtil;
+import com.zjc.demo.core.security.CurrentUser;
 import com.zjc.demo.common.constant.web.ApiResponseConstant;
 import com.zjc.demo.common.constant.web.TraceConstant;
 import com.zjc.demo.common.web.ApiResponse;
@@ -33,6 +34,7 @@ import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.slf4j.MDC;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.MessageSource;
@@ -249,6 +251,25 @@ public class GlobalExceptionHandler {
     }
 
     /**
+     * 路径变量 / 查询参数类型不匹配（如 {@code /api/sys/users/abc} 但主键是 Long）。
+     *
+     * <p>
+     * 没有这个 handler 时会落入兜底 500——客户端传错类型是 400 的锅，不是服务端故障。
+     * 响应只给参数名与期望类型简名，异常细节留服务端日志。
+     *
+     * @param e 类型不匹配异常
+     * @return 400 响应
+     */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ApiResponse<Void>> handleTypeMismatch(MethodArgumentTypeMismatchException e) {
+        String expected = e.getRequiredType() == null ? "未知" : e.getRequiredType().getSimpleName();
+        String message = i18n("error.param.type", "参数类型错误: " + e.getName() + " 应为 " + expected,
+                e.getName(), expected);
+        log.warn("参数类型不匹配: name={}, requiredType={}, value={}", e.getName(), expected, e.getValue());
+        return ApiResponse.<Void>failure(ApiResponseConstant.PARAM_INVALID.code(), message).toResponseEntity();
+    }
+
+    /**
      * 请求体无法解析（JSON 格式错误或缺失）。
      *
      * <p>
@@ -413,7 +434,7 @@ public class GlobalExceptionHandler {
                 requestAttribute(WebLogAspect.ATTR_OPERATION),
                 request != null ? request.getMethod() : null,
                 request != null ? request.getRequestURI() : null,
-                request != null ? clientIp(request) : null,
+                request != null ? CurrentUser.clientIp(request) : null,
                 currentUserId(),
                 currentUsername(),
                 source,
@@ -448,7 +469,7 @@ public class GlobalExceptionHandler {
                 httpStatus,
                 httpStatus,
                 false,
-                request != null ? clientIp(request) : null,
+                request != null ? CurrentUser.clientIp(request) : null,
                 request != null ? request.getHeader("User-Agent") : null,
                 null,
                 currentUserId(),
@@ -505,20 +526,6 @@ public class GlobalExceptionHandler {
         return value != null ? value.toString() : null;
     }
 
-    /**
-     * 取客户端 IP：走网关时优先 X-Forwarded-For 的第一个值，否则取直连地址。
-     * 与 SysUserController 的同名逻辑一致，供日志落库使用。
-     *
-     * @param request 当前请求
-     * @return 客户端 IP
-     */
-    private String clientIp(HttpServletRequest request) {
-        String forwarded = request.getHeader("X-Forwarded-For");
-        if (forwarded != null && !forwarded.isBlank()) {
-            return forwarded.split(",")[0].trim();
-        }
-        return request.getRemoteAddr();
-    }
 
     /**
      * 主机信息 JSON：主机名 + 本机地址 + 线程名，多实例排障定位用。
