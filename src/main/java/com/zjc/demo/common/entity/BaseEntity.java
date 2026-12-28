@@ -32,8 +32,9 @@ public class BaseEntity implements Serializable {
     private Long id;
 
     /**
-     * 创建人。待接入登录态后由自动填充器写入。
+     * 创建人。有登录态时由自动填充器写入（异步 / 定时线程无登录态则留空）。
      */
+    @TableField(fill = FieldFill.INSERT)
     private Long createBy;
 
     /**
@@ -43,8 +44,9 @@ public class BaseEntity implements Serializable {
     private LocalDateTime createTime;
 
     /**
-     * 更新人。待接入登录态。
+     * 更新人。有登录态时由自动填充器写入，更新时强制刷新为最后操作人。
      */
+    @TableField(fill = FieldFill.INSERT_UPDATE)
     private Long updateBy;
 
     /**
