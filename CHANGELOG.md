@@ -21,13 +21,20 @@
 - **i18n 补漏**：4 处硬编码校验消息占位符化并补齐三语
 - **接口日志敏感键**：打码清单补验证码类（code/verifyCode/emailCode/smsCode/captcha/otp/pin）
   ——发验证码邮件的请求体不再把验证码明文写进 sys_api_log 与文件日志
-- **XFF 防伪造**：仅在直连方为内网 / 回环（可信代理）时采纳 X-Forwarded-For 首段，
-  公网直连伪造请求头无法再绕过 IP 限流或污染审计与日志
+- **XFF 防伪造**：仅在直连方为内网 / 回环（可信代理）时采纳 X-Forwarded-For 且取最右一段
+  （追加语义下最右由可信代理写入，客户端伪造的首段无效），公网直连一律取直连地址；
+  README 补反代覆盖模式建议（`proxy_set_header X-Forwarded-For $remote_addr`）
+- **迁移脚本指纹守卫**：FlywayScriptContentGuardTest 锁定全部已发布脚本的 SHA-256——
+  改已应用脚本的任何内容（含注释，会导致存量库 checksum mismatch）测试即红；
+  新增迁移必须登记指纹，登记动作就是 review 闸口
 - **种子迁移撞 ID**：user 角色种子 id 与 V20261226.1 的 sys_user_role 跨表撞值，
   换用未占用的雪花号；conflict target 改 `ON CONFLICT (code) WHERE deleted = 0`
   （谓词形态匹配部分唯一索引）——库里已有同 code 角色时幂等跳过而不是迁移失败
-- **LIKE 通配符转义**：全仓 8 处模糊查询（日志/审计/邮件的关键字与收件人）
-  统一走 SqlLikeEscape 转义 `%` / `_` / `\`，搜索 `100%` 不再命中所有行
+- **LIKE 通配符转义**：全仓模糊查询统一走 SqlLikeEscape 转义 `%` / `_` / `\`
+  （8 处 MP like + 用户模块 XML ILIKE，SysUserServiceImpl#escapeLike 并入同一实现），
+  搜索 `100%` 不再命中所有行
+- **补守卫测试**：XFF 信任语义（5 场景）、SQL 转义、填充器上下文语义（3 场景）、
+  日志打码验证码键（WebLogAspectTest）、迁移脚本指纹——本轮起功能修复必须带 guard
 
 ### 变更
 
