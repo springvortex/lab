@@ -43,10 +43,11 @@
 - **非 admin 角色权限**：内置 user 示例角色（只读查询 + 邮件发送），种子数据同步插入；
   未登记角色仍无任何权限，fork 者按业务在 RolePermission 登记
 - **客户端 IP 收敛**：全仓 7 处取 IP 逻辑统一到 `CurrentUser.clientIp`（XFF 首段 → 直连地址，含 null 防御）
-- **本地 SMTP 联调**：compose 内置 Mailpit 收信容器（`http://localhost:8025` 看报文），
-  `MAIL_*` 环境变量与 `.env.example` 就绪；SMTP 认证 / 隐式 SSL / STARTTLS 三个握手开关
-  环境变量化，Mailpit（明文无认证）与真实服务商（465 SSL / 587 STARTTLS）各自口径清晰；
-  JASYPT 密钥补 `:?` 强制校验
+- **SMTP 握手开关环境变量化**：SMTP 认证 / 隐式 SSL / STARTTLS 三个开关全部走
+  `MAIL_*` 环境变量；compose 的 JASYPT 密钥补 `:?` 强制校验
+- **移除 Mailpit，回归真实 SMTP**：compose 的 mailpit 收信容器删除，`MAIL_*` 改为强制
+  必填（漏配 compose 启动即报错，不再把邮件送进 FAILED）；`.env.example` 与 README
+  改为真实服务商配置说明（465 SSL / 587 STARTTLS 口径）
 - **CI**：JaCoCo 覆盖率报告（`mvn verify` 产出，CI 上传 artifact，不设强制阈值）+ Docker 镜像构建验证步骤
 - **填充器热路径优化**：create_by/update_by 填充先用 Spring 请求上下文判空再调 Sa-Token，
   异步落库 / 定时任务的高频写入不再逐条走上下文异常 catch 路径

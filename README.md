@@ -299,7 +299,7 @@ Converter 里 `password` 一律 `ignore`，由 Controller 调 `passwordEncoder` 
 | `config/application-jasypt.yaml` | 加密算法与前后缀 |
 | `config/application-sa.yaml` | Sa-Token：token 头名、有效期、JWT 密钥（生产用 `JWT_SECRET_KEY` 环境变量覆盖） |
 | `config/application-redis.yaml` | Redis 连接：Sa-Token 会话与限流计数共用（Boot4 alone 模块，会话存 Redis） |
-| `config/application-mail.yaml` | SMTP：全环境变量注入（`MAIL_*`），启动不连接；本地联调默认指向 Mailpit（见第 10 节） |
+| `config/application-mail.yaml` | SMTP：全环境变量注入（`MAIL_*`），启动不连接 |
 | `config/application-{dev,test,prod}.yaml` | 环境差异项：接口文档开关、加密密钥 |
 
 优先级：后激活的 profile 覆盖先激活的——`include` 进来的在前、`active` 指定的在后
@@ -459,13 +459,10 @@ REDIS_HOST=... REDIS_PASSWORD=... JWT_SECRET_KEY=... JASYPT_ENCRYPTOR_PASSWORD=.
 左侧）。两级防线：代码取最右段（不可伪造）+ 建议 nginx 用覆盖模式
 `proxy_set_header X-Forwarded-For $remote_addr;`，双保险下日志与审计里的 IP 才可信。
 
-**本地 SMTP 联调**：compose 内置 [Mailpit](https://github.com/axllent/mailpit) 收信容器——应用
-发出去的邮件全部落进它，浏览器打开 `http://localhost:8025` 就能看到报文原文（含 MIME 结构）。
-`.env` 里的 `MAIL_*` 已预填指向它，且 `MAIL_SMTP_AUTH / MAIL_SMTP_SSL / MAIL_SMTP_STARTTLS`
-三项默认 false——Mailpit 的 1025 是明文 SMTP 且无认证，照抄真实服务商的默认值（465 SSL + 认证）
-会握手失败，邮件全部 FAILED。想发真实外网邮箱：注释掉 compose 的 `mailpit` 服务，`.env` 里
-`MAIL_*` 改成服务商参数（465 SSL 保持 auth=true + ssl=true；587 STARTTLS 用 auth=true +
-ssl=false + starttls=true）。
+**SMTP 联调**：SMTP 连接参数全部走 `.env` 的 `MAIL_*`，compose 对四项基础参数强制必填
+（漏配 compose 启动即报错，宁可启动失败也不让邮件静默进 FAILED）。真实服务商口径：
+465 隐式 SSL 保持 `auth=true + ssl=true`；587 STARTTLS 用 `auth=true + ssl=false +
+starttls=true`。授权码在服务商邮箱后台生成，不是邮箱登录密码。
 SMTP 未配置或连不上不影响启动与其他功能，邮件记录状态会是 FAILED 并进入重试。
 
 **单镜像方式**：

@@ -32,15 +32,14 @@ services:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?请在 .env 中配置 REDIS_PASSWORD}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:?请在 .env 中配置 JWT_SECRET_KEY（至少 32 字符）}
       JASYPT_ENCRYPTOR_PASSWORD: ${JASYPT_ENCRYPTOR_PASSWORD:?请在 .env 中配置 JASYPT_ENCRYPTOR_PASSWORD}
-      # SMTP 指向本地 Mailpit 收信联调（见 .env.example 的 MAIL 段），换真实 SMTP 改 .env 即可
-      MAIL_HOST: ${MAIL_HOST:-mailpit}
-      MAIL_PORT: ${MAIL_PORT:-1025}
-      MAIL_USERNAME: ${MAIL_USERNAME:-noreply@local.dev}
-      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
-      # Mailpit 1025 是明文 SMTP 且无认证：默认关闭认证/隐式 SSL/STARTTLS，
-      # 照抄 yaml 默认（465 SSL + auth）会握手失败，邮件全部 FAILED
-      MAIL_SMTP_AUTH: ${MAIL_SMTP_AUTH:-false}
-      MAIL_SMTP_SSL: ${MAIL_SMTP_SSL:-false}
+      # SMTP 指向真实服务商（MAIL_* 在 .env 配置，漏配 compose 启动即报错——
+      # 宁可启动失败也不让邮件静默进 FAILED）；开关默认 465 隐式 SSL + 认证（主流服务商口径）
+      MAIL_HOST: ${MAIL_HOST:?请在 .env 中配置 MAIL_HOST（SMTP 服务器地址）}
+      MAIL_PORT: ${MAIL_PORT:?请在 .env 中配置 MAIL_PORT（465 SSL / 587 STARTTLS）}
+      MAIL_USERNAME: ${MAIL_USERNAME:?请在 .env 中配置 MAIL_USERNAME（同时作为默认发件人）}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:?请在 .env 中配置 MAIL_PASSWORD（密码或授权码）}
+      MAIL_SMTP_AUTH: ${MAIL_SMTP_AUTH:-true}
+      MAIL_SMTP_SSL: ${MAIL_SMTP_SSL:-true}
       MAIL_SMTP_STARTTLS: ${MAIL_SMTP_STARTTLS:-false}
     ports:
       - "${APP_HOST_PORT:-8000}:8000"
@@ -67,15 +66,6 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
-
-  # 本地 SMTP 收信联调：应用发的邮件全部落进 Mailpit，浏览器 http://localhost:8025 看信
-  # 换真实 SMTP 服务商时注释掉本服务，.env 里改 MAIL_* 指向服务商即可
-  mailpit:
-    image: axllent/mailpit:v1.24
-    container_name: vortex-mailpit
-    ports:
-      - "${MAILPIT_UI_HOST_PORT:-8025}:8025"
-      - "1025:1025"
 
 volumes:
   vortex-pgdata:
